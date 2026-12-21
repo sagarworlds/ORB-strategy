@@ -1,0 +1,15 @@
+# Core holds the pure, deterministic engines (spec sections 2 and 4.1): no I/O, no randomness, no ambient state.
+# The solution-wide list in BannedSymbols.txt already bans clock access.
+T:System.IO.File;Core performs no I/O; put file access in an adapter or Infrastructure.
+T:System.IO.Directory;Core performs no I/O; put file access in an adapter or Infrastructure.
+T:System.IO.FileStream;Core performs no I/O; put file access in an adapter or Infrastructure.
+T:System.IO.StreamReader;Core performs no I/O; put file access in an adapter or Infrastructure.
+T:System.IO.StreamWriter;Core performs no I/O; put file access in an adapter or Infrastructure.
+T:System.Console;Core performs no I/O; report through return values and events.
+T:System.Net.Http.HttpClient;Core performs no network I/O; define a port and implement it in an adapter.
+T:System.Net.Sockets.Socket;Core performs no network I/O; define a port and implement it in an adapter.
+T:System.Random;Engines are deterministic: the same candles must always give the same decisions.
+M:System.Guid.NewGuid();Engines are deterministic: derive identifiers from the inputs.
+T:System.Diagnostics.Stopwatch;Engines have no clock; durations come from the timestamps they are given.
+M:System.Environment.GetEnvironmentVariable(System.String);Core reads no ambient state; pass values in through settings.
+P:System.Environment.CurrentDirectory;Core reads no ambient state; pass values in through settings.
