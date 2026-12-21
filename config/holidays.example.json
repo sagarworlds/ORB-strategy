@@ -1,0 +1,11 @@
+{
+  "_comment": "FORMAT EXAMPLE ONLY, NOT A COMPLETE CALENDAR. Copy to config/holidays.json and fill each year from the exchanges' official holiday circulars. List special sessions such as Muhurat trading under specialSessions: the bot does not run on them. Weekends are skipped automatically.",
+  "NSE": {
+    "2026": { "holidays": ["2026-12-25"], "specialSessions": [] },
+    "2027": { "holidays": ["2027-01-26"], "specialSessions": [] }
+  },
+  "BSE": {
+    "2026": { "holidays": ["2026-12-25"], "specialSessions": [] },
+    "2027": { "holidays": ["2027-01-26"], "specialSessions": [] }
+  }
+}
