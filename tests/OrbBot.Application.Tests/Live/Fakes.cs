@@ -79,8 +79,17 @@ internal sealed class FakeCatalog : IInstrumentCatalog
     public Task<IReadOnlyList<decimal>> GetStrikesAsync(Underlying underlying, DateOnly expiry, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<decimal>>(Enumerable.Range(0, 41).Select(i => 25_000m + (i * 50m)).ToList());
 
+    /// <summary>When true the catalog cannot give a contract, as the Fyers option chain cannot.</summary>
+    public bool ContractUnavailable { get; set; }
+
+    public int LotSize { get; set; } = 75;
+
+    public decimal TickSize { get; set; } = 0.05m;
+
     public Task<Contract> GetContractAsync(InstrumentRef instrument, CancellationToken ct) =>
-        Task.FromResult(new Contract(instrument, 75, 0.05m));
+        ContractUnavailable
+            ? throw new MarketDataException(MarketDataFailure.InvalidRequest, "no lot size in the catalog")
+            : Task.FromResult(new Contract(instrument, LotSize, TickSize));
 }
 
 internal sealed class RecordingNotifier(TimeProvider? clock = null) : INotifier

@@ -1,3 +1,4 @@
+using OrbBot.Application.Execution;
 using OrbBot.Application.Live;
 using OrbBot.Core.Ports;
 using OrbBot.Infrastructure.Journal;
@@ -14,6 +15,7 @@ public sealed class LiveApp : IDisposable
     internal LiveApp(
         OrbConfiguration config,
         LiveSession session,
+        IExecutionGateway gateway,
         CommandProcessor commands,
         ICommandSource? commandSource,
         IReadOnlyList<IBrokerSession> brokerSessions,
@@ -28,6 +30,7 @@ public sealed class LiveApp : IDisposable
     {
         Config = config;
         Session = session;
+        Gateway = gateway;
         Commands = commands;
         CommandSource = commandSource;
         BrokerSessions = brokerSessions;
@@ -46,6 +49,9 @@ public sealed class LiveApp : IDisposable
 
     /// <summary>Gets the live session that runs one trading day.</summary>
     public LiveSession Session { get; }
+
+    /// <summary>Gets order handling: a no-op in alerts-only mode, simulated orders in paper mode.</summary>
+    public IExecutionGateway Gateway { get; }
 
     /// <summary>Gets the handler for the owner's commands.</summary>
     public CommandProcessor Commands { get; }

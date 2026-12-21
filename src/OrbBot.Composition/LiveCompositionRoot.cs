@@ -1,8 +1,12 @@
 using Microsoft.Extensions.Logging;
 using OrbBot.Adapters.Fyers;
+using OrbBot.Adapters.Paper;
+using OrbBot.Application.Execution;
 using OrbBot.Application.Live;
+using OrbBot.Core.Domain;
 using OrbBot.Core.Engines;
 using OrbBot.Core.Ports;
+using OrbBot.Core.Settings;
 using OrbBot.Core.Throttling;
 using OrbBot.Infrastructure;
 using OrbBot.Infrastructure.Calendar;
@@ -69,16 +73,34 @@ public static class LiveCompositionRoot
         var fetcher = new CandleFetcher(candles, clock, config.Live, failures, logs.CreateLogger<CandleFetcher>());
         var gate = new SessionGate(sessions, alerts, clock, config.Live, logs.CreateLogger<SessionGate>());
         var planner = new OptionPlanner(catalog, quotes, config.Settings, logs.CreateLogger<OptionPlanner>());
-        var monitor = new TradeMonitor(quotes, new ExitEngine(config.Settings), writer, alerts, failures, clock, config.Live, logs.CreateLogger<TradeMonitor>());
-        var day = new DayEngine(config.Settings, new OrbSignalEngine(config.Settings, new RiskFilter()));
         var kill = new StopFileKillSwitch(config.StopFilePath);
+        IExecutionGateway gateway = BuildGateway(config, catalog, quotes, writer, alerts, clock, logs);
+        var monitor = new TradeMonitor(quotes, new ExitEngine(config.Settings), writer, alerts, failures, gateway, kill, clock, config.Live, logs.CreateLogger<TradeMonitor>());
+        var day = new DayEngine(config.Settings, new OrbSignalEngine(config.Settings, new RiskFilter()));
         var snapshot = new SessionSnapshot();
 
-        var session = new LiveSession(config.Settings, config.Live, day, calendar.Value!, fetcher, gate, planner, monitor, alerts, writer, kill, snapshot, clock, logs.CreateLogger<LiveSession>());
+        var reader = new PerformanceReader(journal);
+        IReadOnlyList<Exchange> exchanges = config.Settings.Underlyings.Where(u => u.Enabled).Select(u => u.Underlying.Exchange).Distinct().ToArray();
+        var weekly = new WeeklySummaryService(reader, calendar.Value!, exchanges, writer, alerts, config.Live.Mode == ExecutionMode.Paper);
+
+        var session = new LiveSession(config.Settings, config.Live, day, calendar.Value!, fetcher, gate, planner, monitor, alerts, writer, kill, gateway, reader, weekly, snapshot, clock, logs.CreateLogger<LiveSession>());
         var commands = new CommandProcessor(snapshot, kill, sessions, gate, notifier, writer, clock, config.Settings, logs.CreateLogger<CommandProcessor>());
         var listener = new LoginCallbackListener(fyers.RedirectUri, logs.CreateLogger<LoginCallbackListener>());
 
-        return LoadResult.Success(new LiveApp(config, session, commands, commandSource, sessions, gate, listener, WindowsKeepAwake.ForCurrentPlatform(), notifier, snapshot, tokens, journal, http));
+        return LoadResult.Success(new LiveApp(config, session, gateway, commands, commandSource, sessions, gate, listener, WindowsKeepAwake.ForCurrentPlatform(), notifier, snapshot, tokens, journal, http));
+    }
+
+    /// <summary>Picks order handling by mode. Only Paper places (simulated) orders; Live does not exist yet and is refused when the configuration is read.</summary>
+    private static IExecutionGateway BuildGateway(OrbConfiguration config, IInstrumentCatalog? catalog, IQuoteSource quotes, JournalWriter writer, AlertService alerts, TimeProvider clock, ILoggerFactory logs)
+    {
+        if (config.Live.Mode != ExecutionMode.Paper)
+        {
+            return new NoExecutionGateway(config.Live.Lots);
+        }
+
+        var executor = new PaperOrderExecutor(quotes, config.Paper, clock, logs.CreateLogger<PaperOrderExecutor>());
+        var orderRate = new CallThrottle([new RateLimit(config.Orders.MaxOrdersPerSecond, TimeSpan.FromSeconds(1))], clock);
+        return new PaperExecutionGateway(executor, catalog, config.Orders, config.Live, writer, alerts, orderRate, config.Settings.ExitMode, clock, logs.CreateLogger<PaperExecutionGateway>());
     }
 
     private static CompositeNotifier BuildNotifier(OrbConfiguration config, TimeProvider clock, TextWriter console, CompositionOverrides? overrides, ILoggerFactory logs, out ICommandSource? commandSource)

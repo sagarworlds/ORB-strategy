@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using OrbBot.Application.Execution;
 using OrbBot.Core.Domain;
 using OrbBot.Core.Engines;
 using OrbBot.Core.Ports;
@@ -30,6 +31,9 @@ public sealed class LiveSession
     private readonly AlertService _alerts;
     private readonly JournalWriter _journal;
     private readonly IKillSwitch _kill;
+    private readonly IExecutionGateway _gateway;
+    private readonly PerformanceReader _performance;
+    private readonly WeeklySummaryService _weekly;
     private readonly SessionSnapshot _snapshot;
     private readonly TimeProvider _clock;
     private readonly ILogger<LiveSession> _logger;
@@ -46,6 +50,9 @@ public sealed class LiveSession
     /// <param name="alerts">Message delivery.</param>
     /// <param name="journal">The journal writer.</param>
     /// <param name="kill">The kill switch.</param>
+    /// <param name="gateway">Order handling: nothing in alerts-only mode, simulated orders in paper mode.</param>
+    /// <param name="performance">Reads past results for the summaries.</param>
+    /// <param name="weekly">Sends the weekly summary on the week's last trading day.</param>
     /// <param name="snapshot">Where the status snapshot is published.</param>
     /// <param name="clock">The clock.</param>
     /// <param name="logger">Logger.</param>
@@ -61,6 +68,9 @@ public sealed class LiveSession
         AlertService alerts,
         JournalWriter journal,
         IKillSwitch kill,
+        IExecutionGateway gateway,
+        PerformanceReader performance,
+        WeeklySummaryService weekly,
         SessionSnapshot snapshot,
         TimeProvider clock,
         ILogger<LiveSession> logger)
@@ -76,6 +86,9 @@ public sealed class LiveSession
         _alerts = alerts ?? throw new ArgumentNullException(nameof(alerts));
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _kill = kill ?? throw new ArgumentNullException(nameof(kill));
+        _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
+        _performance = performance ?? throw new ArgumentNullException(nameof(performance));
+        _weekly = weekly ?? throw new ArgumentNullException(nameof(weekly));
         _snapshot = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -108,6 +121,8 @@ public sealed class LiveSession
         if (await _gate.EnsureReadyAsync(date, ctx.Cutoff, ct).ConfigureAwait(false))
         {
             ctx.ReadyAt = _clock.GetUtcNow();
+            // Orders first: the executor must agree with the journal before anything can be re-entered or re-exited.
+            await _gateway.ReconcileAsync(date, ct).ConfigureAwait(false);
             await RecoverAsync(ctx, ct).ConfigureAwait(false);
             await EvaluateAsync(ctx, ct).ConfigureAwait(false);
         }
@@ -343,6 +358,10 @@ public sealed class LiveSession
 
         // If the crash came before the alert went out, it goes out now; if it did, the key makes this a no-op.
         await _alerts.SendOnceAsync(ctx.Date, $"signal:{D(ctx.Date)}", new Notification(NotificationKind.Signal, AlertComposer.Signal(payload.Signal, _settings, ctx.Plan)), ct).ConfigureAwait(false);
+
+        // Idempotent on the order id: if the entry was already placed this does nothing; if the crash came before it, it is placed now
+        // (and refused as too late if the signal is older than the entry-delay limit).
+        await _gateway.EnterAsync(payload.Signal, ctx.Plan, payload.Lots, ctx.Date, ct).ConfigureAwait(false);
         _logger.LogInformation("Restored today's trade from the journal ({Fills} exit(s) so far)", trade.Fills.Count);
     }
 
@@ -411,10 +430,15 @@ public sealed class LiveSession
             await _journal.WriteAsync(ctx.Date, JournalKind.Warning, null, $"Option details incomplete: {problem}", null, ct).ConfigureAwait(false);
         }
 
+        // The alert is the strategy's trade whatever the sizing says. A sized-out signal is still alerted; no order follows.
+        int sized = await _gateway.SizeAsync(signal, ctx.Plan, ctx.Date, ct).ConfigureAwait(false);
+        int tradeLots = sized > 0 ? sized : _options.Lots;
+
         // Journal the trade before alerting, so a crash between the two cannot lose it: a restart sees the trade and sends the alert.
-        ctx.Trade = TradeState.Open(signal, _options.Lots, _settings.ExitMode);
-        await _journal.WriteAsync(ctx.Date, JournalKind.TradeOpened, $"trade:{D(ctx.Date)}", $"{signal.Underlying.Code} trade opened", new TradeOpenedPayload(signal, _options.Lots, _settings.ExitMode), ct).ConfigureAwait(false);
+        ctx.Trade = TradeState.Open(signal, tradeLots, _settings.ExitMode);
+        await _journal.WriteAsync(ctx.Date, JournalKind.TradeOpened, $"trade:{D(ctx.Date)}", $"{signal.Underlying.Code} trade opened", new TradeOpenedPayload(signal, tradeLots, _settings.ExitMode), ct).ConfigureAwait(false);
         await _alerts.SendOnceAsync(ctx.Date, $"signal:{D(ctx.Date)}", new Notification(NotificationKind.Signal, AlertComposer.Signal(signal, _settings, ctx.Plan)), ct).ConfigureAwait(false);
+        await _gateway.EnterAsync(signal, ctx.Plan, sized, ctx.Date, ct).ConfigureAwait(false);
     }
 
     private async Task FinishAsync(DayContext ctx, CancellationToken ct)
@@ -457,8 +481,16 @@ public sealed class LiveSession
         var month = new MonthSummary(results.Length, results.Count(r => r > 0), results.Count(r => r <= 0), results.Sum());
 
         string text = AlertComposer.Summary(ctx.Date, today, ctx.State.Status == DayStatus.Missed, month);
+        if (_options.Mode == ExecutionMode.Paper)
+        {
+            IReadOnlyList<DatedPaperTrade> paper = await _performance.PaperTradesAsync(MonthRef.Of(ctx.Date).FirstDay, ctx.Date, ct).ConfigureAwait(false);
+            PaperResult? paperToday = paper.LastOrDefault(p => p.Day == ctx.Date)?.Result;
+            text += "\n" + PaperComposer.SummaryLine(paperToday, paper.Select(p => p.Result).ToArray());
+        }
+
         await _journal.WriteAsync(ctx.Date, JournalKind.DaySummary, $"summary:{D(ctx.Date)}", text.Split('\n')[0], null, ct).ConfigureAwait(false);
         await _alerts.SendOnceAsync(ctx.Date, $"summary:{D(ctx.Date)}", new Notification(NotificationKind.Summary, text), ct).ConfigureAwait(false);
+        await _weekly.SendIfDueAsync(ctx.Date, ct).ConfigureAwait(false);
     }
 
     private void Publish(DayContext ctx) =>

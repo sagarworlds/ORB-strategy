@@ -57,6 +57,49 @@ public sealed class CompositionTests : IDisposable
     }
 
     [Fact]
+    public void Paper_mode_reads_the_order_settings_and_turns_on_the_kill_switch_exit()
+    {
+        OrbConfiguration config = Valid(LiveConfig.Json(
+            _h,
+            mode: "Paper",
+            execution: ", \"MaxLossPerTradeRupees\": 3000, \"MaxDailyLossRupees\": 5000, \"CostPerTradeRupees\": 90, \"EntryFillTimeoutSeconds\": 30, \"LotSizes\": { \"nifty\": 75, \"SENSEX\": 20 }",
+            extra: ", \"Paper\": { \"SlippagePercent\": 0.25 }"));
+
+        Assert.Equal(OrbBot.Core.Settings.ExecutionMode.Paper, config.Live.Mode);
+        Assert.True(config.Live.ExitOnKillSwitch);
+        Assert.Equal("paper", config.Live.OrdersLabel);
+        Assert.Equal("Paper", config.Providers.Execution);
+        Assert.Equal(3_000m, config.Orders.MaxLossPerTradeRupees);
+        Assert.Equal(5_000m, config.Orders.MaxDailyLossRupees);
+        Assert.Equal(90m, config.Orders.CostPerTradeRupees);
+        Assert.Equal(TimeSpan.FromSeconds(30), config.Orders.EntryFillTimeout);
+        Assert.Equal(75, config.Orders.LotSizes["NIFTY"]);   // keys are not case sensitive
+        Assert.Equal(20, config.Orders.LotSizes["SENSEX"]);
+        Assert.Equal(0.25m, config.Paper.SlippagePercent);
+    }
+
+    [Fact]
+    public void Alerts_only_mode_never_exits_on_the_kill_switch_and_labels_orders_off()
+    {
+        OrbConfiguration config = Valid();
+
+        Assert.Equal(OrbBot.Core.Settings.ExecutionMode.AlertsOnly, config.Live.Mode);
+        Assert.False(config.Live.ExitOnKillSwitch);
+        Assert.Equal("off", config.Live.OrdersLabel);
+    }
+
+    [Fact]
+    public void The_paper_bot_can_be_assembled_and_the_alerts_only_bot_too()
+    {
+        _h.WriteFullCalendar();
+        foreach (string mode in new[] { "Paper", "AlertsOnly" })
+        {
+            using LiveApp app = LiveCompositionRoot.Create(Valid(LiveConfig.Json(_h, mode: mode)), NullLoggerFactory.Instance, _h.Clock, new StringWriter(), new CompositionOverrides(Telegram: new ScriptedTelegram())).Value!;
+            Assert.IsType(mode == "Paper" ? typeof(OrbBot.Application.Execution.PaperExecutionGateway) : typeof(OrbBot.Application.Execution.NoExecutionGateway), app.Gateway);
+        }
+    }
+
+    [Fact]
     public void A_complete_configuration_is_read_with_the_documented_defaults_filled_in()
     {
         OrbConfiguration config = Valid();

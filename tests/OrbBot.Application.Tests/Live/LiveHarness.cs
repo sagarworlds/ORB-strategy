@@ -1,12 +1,15 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging.Abstractions;
+using OrbBot.Adapters.Paper;
 using OrbBot.Application.Backtesting;
+using OrbBot.Application.Execution;
 using OrbBot.Application.Live;
 using OrbBot.Application.Tests.Fakes;
 using OrbBot.Core.Domain;
 using OrbBot.Core.Engines;
 using OrbBot.Core.Ports;
 using OrbBot.Core.Settings;
+using OrbBot.Core.Throttling;
 using OrbBot.Core.Time;
 
 namespace OrbBot.Application.Tests.Live;
@@ -21,8 +24,9 @@ internal static class LiveDay
     private static string Hm(DateTimeOffset t) => Ist.TimeOf(t).ToString("HH:mm", CultureInfo.InvariantCulture);
 
     /// <summary>A full session. Five-minute closes default to inside the range; overrides replace single candles by start time.</summary>
-    public static List<Candle> Nifty(IReadOnlyDictionary<string, decimal>? fiveOverrides = null, Func<DateTimeOffset, decimal>? minutePrice = null, Underlying? underlying = null)
+    public static List<Candle> Nifty(IReadOnlyDictionary<string, decimal>? fiveOverrides = null, Func<DateTimeOffset, decimal>? minutePrice = null, Underlying? underlying = null, DateOnly? on = null)
     {
+        DateOnly Date = on ?? LiveDay.Date;
         Underlying u = underlying ?? Underlying.Nifty;
         var candles = new List<Candle> { Days.Range(u, Date, 25_880m, 25_800m) };
 
@@ -53,12 +57,15 @@ internal static class LiveDay
     public static Dictionary<string, decimal> SignalAt0940() => new() { ["09:30"] = 25_890m, ["09:35"] = 25_900m };
 
     /// <summary>Price script: entry level until a moment, then another level; after the last step it stays.</summary>
-    public static Func<DateTimeOffset, decimal> Steps(params (string Hm, decimal Price)[] steps) => t =>
+    public static Func<DateTimeOffset, decimal> Steps(params (string Hm, decimal Price)[] steps) => StepsOn(Date, steps);
+
+    /// <summary>The same script on another date.</summary>
+    public static Func<DateTimeOffset, decimal> StepsOn(DateOnly date, params (string Hm, decimal Price)[] steps) => t =>
     {
         decimal price = 25_900m;
         foreach ((string hm, decimal p) in steps)
         {
-            if (t >= Ist.At(Date, TimeOnly.Parse(hm, CultureInfo.InvariantCulture)))
+            if (t >= Ist.At(date, TimeOnly.Parse(hm, CultureInfo.InvariantCulture)))
             {
                 price = p;
             }
@@ -71,11 +78,13 @@ internal static class LiveDay
 /// <summary>Everything a live session needs, over fakes. Calling <see cref="NewSession"/> again builds fresh collaborators on the same journal, which is what a restart is.</summary>
 internal sealed class LiveHarness
 {
-    public LiveHarness(IEnumerable<Candle> candles, Func<DateTimeOffset, decimal>? price = null, string startAt = "08:55", OrbSettings? settings = null, LiveOptions? options = null)
+    public LiveHarness(IEnumerable<Candle> candles, Func<DateTimeOffset, decimal>? price = null, string startAt = "08:55", OrbSettings? settings = null, LiveOptions? options = null, DateOnly? date = null, InMemoryJournal? journal = null)
     {
-        Clock = new JumpingClock(Ist.At(LiveDay.Date, TimeOnly.Parse(startAt, CultureInfo.InvariantCulture)));
+        Date = date ?? LiveDay.Date;
+        Journal = journal ?? new InMemoryJournal();
+        Clock = new JumpingClock(Ist.At(Date, TimeOnly.Parse(startAt, CultureInfo.InvariantCulture)));
         Candles = new ReplayCandleSource(Clock, candles);
-        Quotes = new ScriptedQuotes(Clock, price ?? LiveDay.Steps())
+        Quotes = new ScriptedQuotes(Clock, price ?? LiveDay.StepsOn(Date))
         {
             OptionQuote = i => new Quote(i, 182.50m, Clock.GetUtcNow(), 0.65m),
         };
@@ -95,7 +104,10 @@ internal sealed class LiveHarness
 
     public RecordingNotifier Notifier { get; }
 
-    public InMemoryJournal Journal { get; } = new();
+    public InMemoryJournal Journal { get; }
+
+    /// <summary>The trading date this harness runs.</summary>
+    public DateOnly Date { get; }
 
     public FakeKillSwitch Kill { get; } = new();
 
@@ -109,6 +121,17 @@ internal sealed class LiveHarness
 
     public SessionGate? LastGate { get; private set; }
 
+    /// <summary>Order settings for paper mode; set before <see cref="NewSession"/>.</summary>
+    public ExecutionOptions Orders { get; set; } = new() { EntryFillTimeout = TimeSpan.FromSeconds(20) };
+
+    /// <summary>Simulated executor settings; set before <see cref="NewSession"/>.</summary>
+    public PaperOptions Paper { get; set; } = new();
+
+    /// <summary>Replaces the simulated executor, for tests that need it to misbehave.</summary>
+    public IOrderExecutor? Executor { get; set; }
+
+    public IExecutionGateway? LastGateway { get; private set; }
+
     public LiveSession NewSession(ITradingCalendar? calendar = null)
     {
         var journal = new JournalWriter(Journal, Clock);
@@ -118,10 +141,27 @@ internal sealed class LiveHarness
         LastGate = new SessionGate([.. Sessions], alerts, Clock, Options, NullLogger<SessionGate>.Instance);
         var planner = new OptionPlanner(Catalog, Quotes, Settings, NullLogger<OptionPlanner>.Instance);
         var exit = new ExitEngine(Settings);
-        var monitor = new TradeMonitor(Quotes, exit, journal, alerts, failures, Clock, Options, NullLogger<TradeMonitor>.Instance);
+        LastGateway = Options.Mode == ExecutionMode.Paper
+            ? new PaperExecutionGateway(
+                Executor ?? new PaperOrderExecutor(Quotes, Paper, Clock, NullLogger<PaperOrderExecutor>.Instance),
+                Catalog,
+                Orders,
+                Options,
+                journal,
+                alerts,
+                new CallThrottle([new RateLimit(Orders.MaxOrdersPerSecond, TimeSpan.FromSeconds(1))], Clock),
+                Settings.ExitMode,
+                Clock,
+                NullLogger<PaperExecutionGateway>.Instance)
+            : new NoExecutionGateway(Options.Lots);
+        var monitor = new TradeMonitor(Quotes, exit, journal, alerts, failures, LastGateway, Kill, Clock, Options, NullLogger<TradeMonitor>.Instance);
         var day = new DayEngine(Settings, new OrbSignalEngine(Settings, new RiskFilter()));
 
-        return new LiveSession(Settings, Options, day, calendar ?? new FixedCalendar(), fetcher, LastGate, planner, monitor, alerts, journal, Kill, Snapshot, Clock, NullLogger<LiveSession>.Instance);
+        ITradingCalendar cal = calendar ?? new FixedCalendar();
+        var reader = new PerformanceReader(Journal);
+        var weekly = new WeeklySummaryService(reader, cal, [.. Settings.Underlyings.Where(u => u.Enabled).Select(u => u.Underlying.Exchange).Distinct()], journal, alerts, Options.Mode == ExecutionMode.Paper);
+
+        return new LiveSession(Settings, Options, day, cal, fetcher, LastGate, planner, monitor, alerts, journal, Kill, LastGateway, reader, weekly, Snapshot, Clock, NullLogger<LiveSession>.Instance);
     }
 
     public CommandProcessor NewCommands() =>
@@ -129,7 +169,7 @@ internal sealed class LiveHarness
 
     /// <summary>Runs a whole day to the summary.</summary>
     public Task RunDayAsync(LiveSession? session = null, CancellationToken ct = default) =>
-        Clock.RunAsync((session ?? NewSession()).RunDayAsync(LiveDay.Date, ct));
+        Clock.RunAsync((session ?? NewSession()).RunDayAsync(Date, ct));
 
     public IEnumerable<string> Texts(NotificationKind kind) => Notifier.Texts(kind);
 
