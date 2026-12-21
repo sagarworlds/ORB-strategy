@@ -64,6 +64,12 @@ public enum JournalKind
 
     /// <summary>The end-of-day summary.</summary>
     DaySummary,
+
+    /// <summary>An order action: placed, filled, refused, cancelled or skipped.</summary>
+    OrderEvent,
+
+    /// <summary>A paper trade closed, with its rupee result.</summary>
+    PaperTradeClosed,
 }
 
 /// <summary>One journal row.</summary>
