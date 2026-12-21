@@ -1,3 +1,11 @@
-// Phase 0 skeleton: backtest, download, replay, login and check-config arrive in later phases.
-Console.Error.WriteLine("orbbot: no commands are implemented yet (Phase 0 skeleton). See docs/SPEC.md section 11.");
-return 1;
+using OrbBot.Cli;
+
+using var cancellation = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    // First Ctrl+C stops cleanly so a half-written month is never left behind; the download resumes next time.
+    e.Cancel = true;
+    cancellation.Cancel();
+};
+
+return await CliApp.RunAsync(args, new CliEnvironment(Console.Out, Console.Error, TimeProvider.System), cancellation.Token);
