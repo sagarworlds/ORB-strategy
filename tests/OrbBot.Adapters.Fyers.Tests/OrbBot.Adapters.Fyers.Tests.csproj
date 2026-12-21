@@ -1,8 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/OrbBot.Core/OrbBot.Core.csproj" />
     <ProjectReference Include="../../src/OrbBot.Adapters.Fyers/OrbBot.Adapters.Fyers.csproj" />
+    <ProjectReference Include="../../src/OrbBot.Adapters.Csv/OrbBot.Adapters.Csv.csproj" />
+    <ProjectReference Include="../../src/OrbBot.Application/OrbBot.Application.csproj" />
+    <ProjectReference Include="../OrbBot.Adapters.ContractTests/OrbBot.Adapters.ContractTests.csproj" />
   </ItemGroup>
 
 </Project>
