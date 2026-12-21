@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/OrbBot.Core/OrbBot.Core.csproj" />
+    <ProjectReference Include="../../src/OrbBot.Application/OrbBot.Application.csproj" />
+    <ProjectReference Include="../../src/OrbBot.Infrastructure/OrbBot.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

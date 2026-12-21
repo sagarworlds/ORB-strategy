@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../OrbBot.Core/OrbBot.Core.csproj" />
+    <ProjectReference Include="../OrbBot.Application/OrbBot.Application.csproj" />
+    <ProjectReference Include="../OrbBot.Infrastructure/OrbBot.Infrastructure.csproj" />
+    <ProjectReference Include="../OrbBot.Adapters.Fyers/OrbBot.Adapters.Fyers.csproj" />
+    <ProjectReference Include="../OrbBot.Adapters.Dhan/OrbBot.Adapters.Dhan.csproj" />
+    <ProjectReference Include="../OrbBot.Adapters.Paper/OrbBot.Adapters.Paper.csproj" />
+    <ProjectReference Include="../OrbBot.Adapters.Csv/OrbBot.Adapters.Csv.csproj" />
+    <ProjectReference Include="../OrbBot.Notifications.Telegram/OrbBot.Notifications.Telegram.csproj" />
+  </ItemGroup>
+
+</Project>
