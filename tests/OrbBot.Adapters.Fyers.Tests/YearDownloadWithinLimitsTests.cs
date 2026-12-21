@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 using OrbBot.Adapters.ContractTests.Fakes;
 using OrbBot.Adapters.Csv;
 using OrbBot.Application.Downloading;
@@ -51,10 +50,16 @@ public sealed class YearDownloadWithinLimitsTests : IDisposable
         }
     }
 
+    private static async Task<DownloadSummary> RunAsync(JumpingClock clock, Task<DownloadSummary> task)
+    {
+        await clock.RunAsync(task);
+        return await task;
+    }
+
     [Fact]
     public async Task A_year_of_NIFTY_and_SENSEX_in_three_intervals_downloads_within_the_limits_and_resumes()
     {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2027, 1, 15, 4, 0, 0, TimeSpan.Zero));
+        var clock = new JumpingClock(new DateTimeOffset(2027, 1, 15, 4, 0, 0, TimeSpan.Zero));
         Candle[] seed = [.. TradingYear(Underlying.Nifty), .. TradingYear(Underlying.Sensex)];
         var handler = new RecordedFyersHandler(seed, clock);
         var options = new FyersOptions { AppId = "app", AccessToken = "token", MaxCallsPerSecond = 4, MaxCallsPerMinute = 40, MaxCallsPerDay = 4_500 };
@@ -67,7 +72,7 @@ public sealed class YearDownloadWithinLimitsTests : IDisposable
             foreach (CandleInterval interval in new[] { CandleInterval.OneMinute, CandleInterval.FiveMinutes, CandleInterval.FifteenMinutes })
             {
                 var request = new DownloadRequest(InstrumentRef.Spot(underlying), interval, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31));
-                DownloadSummary summary = await clock.RunToCompletionAsync(downloader.DownloadAsync(request, CancellationToken.None));
+                DownloadSummary summary = await RunAsync(clock, downloader.DownloadAsync(request, CancellationToken.None));
                 Assert.Equal(12, summary.Months.Count(m => m.Outcome == DownloadMonthOutcome.Downloaded));
             }
         }
@@ -90,7 +95,7 @@ public sealed class YearDownloadWithinLimitsTests : IDisposable
         // Run it all again: every month is stored, so nothing is fetched.
         int callsBefore = handler.Requests.Count;
         var again = new DownloadRequest(InstrumentRef.Spot(Underlying.Nifty), CandleInterval.FiveMinutes, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31));
-        DownloadSummary resumed = await clock.RunToCompletionAsync(downloader.DownloadAsync(again, CancellationToken.None));
+        DownloadSummary resumed = await RunAsync(clock, downloader.DownloadAsync(again, CancellationToken.None));
         Assert.All(resumed.Months, m => Assert.Equal(DownloadMonthOutcome.SkippedExisting, m.Outcome));
         Assert.Equal(callsBefore, handler.Requests.Count);
     }

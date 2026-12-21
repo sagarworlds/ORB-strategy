@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Time.Testing;
 using OrbBot.Adapters.ContractTests.Fakes;
 using OrbBot.Core.Throttling;
 
@@ -7,7 +6,7 @@ namespace OrbBot.Adapters.Fyers.Tests;
 /// <summary>Spec section 10, test 32: the rate limiter never exceeds the configured calls.</summary>
 public sealed class CallThrottleTests
 {
-    private static async Task<List<DateTimeOffset>> Fire(FakeTimeProvider clock, CallThrottle throttle, int calls)
+    private static async Task<List<DateTimeOffset>> Fire(JumpingClock clock, CallThrottle throttle, int calls)
     {
         var stamps = new List<DateTimeOffset>();
         Task worker = Task.Run(async () =>
@@ -19,7 +18,7 @@ public sealed class CallThrottleTests
             }
         });
 
-        await clock.RunToCompletionAsync(worker);
+        await clock.RunAsync(worker);
         return stamps;
     }
 
@@ -29,7 +28,7 @@ public sealed class CallThrottleTests
     [Fact]
     public async Task Test32_two_hundred_calls_never_exceed_40_in_any_minute()
     {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero));
+        var clock = new JumpingClock(new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero));
         var throttle = new CallThrottle([new RateLimit(40, TimeSpan.FromMinutes(1))], clock);
 
         List<DateTimeOffset> stamps = await Fire(clock, throttle, 200);
@@ -42,7 +41,7 @@ public sealed class CallThrottleTests
     [Fact]
     public async Task Test32_all_limits_hold_at_once_per_second_per_minute_and_per_day()
     {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero));
+        var clock = new JumpingClock(new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero));
         var throttle = new CallThrottle(
             [new RateLimit(4, TimeSpan.FromSeconds(1)), new RateLimit(40, TimeSpan.FromMinutes(1)), new RateLimit(100, TimeSpan.FromDays(1))],
             clock);
@@ -57,7 +56,7 @@ public sealed class CallThrottleTests
     [Fact]
     public async Task Calls_within_the_limit_do_not_wait()
     {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero));
+        var clock = new JumpingClock(new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero));
         var throttle = new CallThrottle([new RateLimit(3, TimeSpan.FromSeconds(1))], clock);
 
         for (int i = 0; i < 3; i++)
@@ -69,27 +68,25 @@ public sealed class CallThrottleTests
     [Fact]
     public async Task A_call_over_the_limit_waits_for_the_window_to_pass_and_no_longer()
     {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero));
+        var clock = new JumpingClock(new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero));
         var throttle = new CallThrottle([new RateLimit(2, TimeSpan.FromSeconds(10))], clock);
         await throttle.WaitAsync(CancellationToken.None);
         await throttle.WaitAsync(CancellationToken.None);
 
+        DateTimeOffset start = clock.GetUtcNow();
         Task third = throttle.WaitAsync(CancellationToken.None);
-        await Task.Delay(20);
+
+        await clock.RunUntilAsync(third, start + TimeSpan.FromSeconds(9.9));
         Assert.False(third.IsCompleted);
 
-        clock.Advance(TimeSpan.FromSeconds(9.9));
-        await Task.Delay(20);
-        Assert.False(third.IsCompleted);
-
-        clock.Advance(TimeSpan.FromSeconds(0.1));
-        await third.WaitAsync(TimeSpan.FromSeconds(5));
+        await clock.RunAsync(third);
+        Assert.Equal(start + TimeSpan.FromSeconds(10), clock.GetUtcNow());
     }
 
     [Fact]
     public async Task A_cancelled_wait_stops_without_taking_a_slot()
     {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero));
+        var clock = new JumpingClock(new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero));
         var throttle = new CallThrottle([new RateLimit(1, TimeSpan.FromMinutes(1))], clock);
         await throttle.WaitAsync(CancellationToken.None);
         using var cancel = new CancellationTokenSource();
