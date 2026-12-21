@@ -1,3 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <ItemGroup>
+    <AdditionalFiles Include="BannedSymbols.Core.txt" />
+  </ItemGroup>
+
 </Project>
