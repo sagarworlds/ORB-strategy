@@ -17,4 +17,7 @@ public enum DayStatus
 
     /// <summary>The day's trade has exited; the day is over.</summary>
     Completed,
+
+    /// <summary>A signal completed before the bot was ready, so it was not traded and the day is over.</summary>
+    Missed,
 }
