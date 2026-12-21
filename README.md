@@ -16,8 +16,8 @@ comes later and only on request. It does not depend on any one broker.
 |---|---|---|
 | 0 | Repo and skeleton | done |
 | 1 | Core engine | done |
-| 2 | Backtester | in review |
-| 3 | Live alerts | not started |
+| 2 | Backtester | done |
+| 3 | Live alerts | in review |
 | 4 | Paper trading | not started |
 | 5 | Live orders (only when the owner asks) | not started |
 | 6 | MCX crude variant (optional) | not started |
@@ -48,8 +48,9 @@ src/
   OrbBot.Adapters.Paper/          Simulated order execution (Phase 4).
   OrbBot.Adapters.Csv/            Replays candles from CSV files.
   OrbBot.Notifications.Telegram/  Telegram notifier and command listener.
+  OrbBot.Composition/             Wires the adapters together and checks the configuration; shared by Worker and Cli.
   OrbBot.Worker/                  Generic Host for live mode.
-  OrbBot.Cli/                     backtest, download, replay, login, check-config.
+  OrbBot.Cli/                     backtest, download, login, check-config (replay comes later).
 tests/                            One test project per layer, plus shared adapter contract tests.
 config/                           Example settings and holiday calendars.
 data/, reports/                   Git-ignored runtime output.
@@ -78,9 +79,95 @@ dotnet run --project src/OrbBot.Cli -- backtest --from 2026-01-01 --to 2026-12-3
 ```
 
 Download 15-minute, 5-minute and 1-minute candles for each index first: signals use the first two, exits use 1-minute.
-The access token is today's: log in to Fyers yourself first (the in-app login comes in Phase 3). Run a command with no
+The access token is today's: run `orbbot login` first (it stores the token encrypted, and `download` and `backtest` use it). Run a command with no
 options to see its usage. Read [docs/adapters/fyers.md](docs/adapters/fyers.md) first: some Fyers API details are still
 unverified.
+
+## Run the bot (alerts only)
+
+The bot watches NIFTY and SENSEX, sends you the range, the setup when it completes, the exit and a daily summary, and writes
+every decision to a journal. **It places no orders.** `Execution:Mode` must be `AlertsOnly`; paper and live modes come in later phases.
+
+### One-time setup
+
+1. **Secrets.** They stay out of the repository, in user secrets (or `Fyers__AppId`-style environment variables):
+
+   ```bash
+   dotnet user-secrets set "Fyers:AppId" "<app id>" --project src/OrbBot.Cli
+   dotnet user-secrets set "Fyers:SecretKey" "<app secret>" --project src/OrbBot.Cli
+   dotnet user-secrets set "Telegram:BotToken" "<token from BotFather>" --project src/OrbBot.Cli
+   dotnet user-secrets set "Telegram:ChatId" "<your chat id>" --project src/OrbBot.Cli
+   ```
+
+   In the Fyers app settings the redirect URL must be exactly `Fyers:RedirectUri` (default `http://127.0.0.1:5005/callback`).
+2. **Settings.** Copy [config/appsettings.example.json](config/appsettings.example.json) to `config/appsettings.json` and edit.
+3. **Holiday calendar.** Create `config/holidays.json` from the exchanges' circulars (format: [config/holidays.example.json](config/holidays.example.json)).
+4. **Check everything:**
+
+   ```bash
+   dotnet run --project src/OrbBot.Cli -- check-config
+   ```
+
+   It lists every problem at once, warns about a calendar missing this or next year, and never calls a broker.
+
+### The daily login
+
+Fyers needs a login every morning, and it is always a step you do yourself; the bot never sees your password. Either:
+
+- **On the PC:** `dotnet run --project src/OrbBot.Cli -- login` opens the Fyers page, catches the redirect on 127.0.0.1 and stores
+  today's token, encrypted. The worker also opens the page itself if it starts without a login.
+- **From the phone:** the bot sends you the login link on Telegram. Log in, copy the address the browser ends up on, and send
+  `/login <that address>`. The bot deletes your message once it has read the code.
+
+### Starting it every morning (Windows Task Scheduler)
+
+Publish once, and again after each update:
+
+```bash
+dotnet publish src/OrbBot.Worker -c Release -o publish
+```
+
+Then in Task Scheduler choose **Create Task** (not Basic Task):
+
+1. **General:** name `ORB bot`; *Run only when user is logged on* (the login page and the key protection need your session).
+2. **Triggers:** New, *Weekly*, Monday to Friday, start **09:00**. The bot exits quietly on exchange holidays.
+3. **Actions:** *Start a program*. Program: `<repo>\publish\orbbot-worker.exe`. **Start in:** `<repo>` (so `config`, `data`, `logs` and `STOP` resolve).
+4. **Conditions:** tick *Wake the computer to run this task*; untick *Start only if the computer is on AC power* on a laptop.
+5. **Settings:** tick *Run task as soon as possible after a scheduled start is missed*; tick *If the task fails, restart every 1 minute*
+   up to 3 times (a restart rebuilds the day from the journal and never alerts twice); *Stop the task if it runs longer than* 8 hours.
+
+The worker keeps the PC from sleeping while it runs and exits after the 15:20 summary (before 15:35).
+
+### What a day looks like
+
+| Time (IST) | What you get |
+|---|---|
+| 09:00 | "ORB bot started" and, if needed, the login link |
+| 09:30 | The range for each index, with the skip limit |
+| 09:40 onward | The setup the moment it completes (entry, SL, T1-T3, option and estimated premiums), or nothing |
+| While a trade is open | The exit as soon as the index touches the stop or T1, or at 15:15 |
+| 14:00 | "no signal today" if nothing completed |
+| 15:20 | The daily summary |
+
+Signals the risk filter skips are journaled, not alerted. Warnings go to the same chat: a candle that is late, a price feed that
+has gone stale during a trade, a login that is needed.
+
+### Commands (Telegram, from your chat only)
+
+| Command | What it does |
+|---|---|
+| `/status` | Today's ranges, arming, and the open trade with its levels |
+| `/stop` | Kill switch: no new entries. An open trade is still watched. A file named `STOP` in the working folder does the same |
+| `/resume` | Entries allowed again, before 14:00. The bot catches up on what closed meanwhile; a signal that formed while entries were off counts as missed |
+| `/login <url>` | Finish the broker login from your phone |
+
+### If something goes wrong
+
+- **The PC restarted mid-day:** start the worker again. It rebuilds from the journal and the day's candles; nothing is alerted twice.
+  If a signal completed while it was down, you get one "missed" message, no entry is made, and the day is over.
+- **Logs:** `logs/orbbot-worker-*.log` (structured, no secrets). **Journal:** `data/journal.db` (SQLite).
+- **Read [docs/adapters/fyers.md](docs/adapters/fyers.md) first:** the Fyers calls were written without access to Fyers' documentation, and the
+  page lists exactly what to confirm on your first run. A wrong assumption makes the alert say what it could not do rather than guess.
 
 ## Holiday calendar
 
