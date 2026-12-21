@@ -15,8 +15,8 @@ comes later and only on request. It does not depend on any one broker.
 | Phase | Scope | State |
 |---|---|---|
 | 0 | Repo and skeleton | done |
-| 1 | Core engine | in review |
-| 2 | Backtester | not started |
+| 1 | Core engine | done |
+| 2 | Backtester | in review |
 | 3 | Live alerts | not started |
 | 4 | Paper trading | not started |
 | 5 | Live orders (only when the owner asks) | not started |
@@ -58,6 +58,29 @@ docs/                             The spec and decision records.
 
 Dependencies point inward: `Core` ← `Application` ← adapters and hosts. `ProjectGraphTests` in
 `tests/OrbBot.Adapters.ContractTests` fails the build if a project references something its layer must not.
+
+## Download history and backtest
+
+```bash
+# Once: store the Fyers credentials outside the repository
+dotnet user-secrets set "Fyers:AppId" "<your app id>" --project src/OrbBot.Cli
+dotnet user-secrets set "Fyers:AccessToken" "<today's access token>" --project src/OrbBot.Cli
+```
+
+```bash
+# Download a year of 5-minute NIFTY candles into data/ (rerun the same command to resume)
+dotnet run --project src/OrbBot.Cli -- download --underlying NIFTY --interval 5m --from 2026-01-01 --to 2026-12-31
+```
+
+```bash
+# Backtest; the report is printed and written to reports/<run-id>/
+dotnet run --project src/OrbBot.Cli -- backtest --from 2026-01-01 --to 2026-12-31
+```
+
+Download 15-minute, 5-minute and 1-minute candles for each index first: signals use the first two, exits use 1-minute.
+The access token is today's: log in to Fyers yourself first (the in-app login comes in Phase 3). Run a command with no
+options to see its usage. Read [docs/adapters/fyers.md](docs/adapters/fyers.md) first: some Fyers API details are still
+unverified.
 
 ## Holiday calendar
 
