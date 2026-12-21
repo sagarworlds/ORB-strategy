@@ -36,6 +36,15 @@ public sealed record LiveOptions
     /// <summary>Gets the wait between attempts to send a message.</summary>
     public TimeSpan NotificationRetryDelay { get; init; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>Gets the execution mode, which decides whether orders are simulated and rupee results are reported.</summary>
+    public OrbBot.Core.Settings.ExecutionMode Mode { get; init; } = OrbBot.Core.Settings.ExecutionMode.AlertsOnly;
+
+    /// <summary>
+    /// Gets whether the kill switch also exits an open position (spec section 5.3). It only applies when orders are placed,
+    /// so in alerts-only mode it is ignored: there is nothing to exit, and the owner's own position is theirs to manage.
+    /// </summary>
+    public bool ExitOnKillSwitch { get; init; }
+
     /// <summary>Gets the data provider's name for the startup message; comes from the configured adapter, never from code.</summary>
     public string DataProviderName { get; init; } = "data";
 

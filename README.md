@@ -17,8 +17,8 @@ comes later and only on request. It does not depend on any one broker.
 | 0 | Repo and skeleton | done |
 | 1 | Core engine | done |
 | 2 | Backtester | done |
-| 3 | Live alerts | in review |
-| 4 | Paper trading | not started |
+| 3 | Live alerts | done |
+| 4 | Paper trading | in progress |
 | 5 | Live orders (only when the owner asks) | not started |
 | 6 | MCX crude variant (optional) | not started |
 
@@ -86,7 +86,8 @@ unverified.
 ## Run the bot (alerts only)
 
 The bot watches NIFTY and SENSEX, sends you the range, the setup when it completes, the exit and a daily summary, and writes
-every decision to a journal. **It places no orders.** `Execution:Mode` must be `AlertsOnly`; paper and live modes come in later phases.
+every decision to a journal. **In this mode it places no orders.** `Execution:Mode` is `AlertsOnly` by default; `Paper` adds simulated
+orders (see below) and `Live` does not exist yet.
 
 ### One-time setup
 
@@ -160,6 +161,29 @@ has gone stale during a trade, a login that is needed.
 | `/stop` | Kill switch: no new entries. An open trade is still watched. A file named `STOP` in the working folder does the same |
 | `/resume` | Entries allowed again, before 14:00. The bot catches up on what closed meanwhile; a signal that formed while entries were off counts as missed |
 | `/login <url>` | Finish the broker login from your phone |
+
+### Paper trading
+
+Set `Execution:Mode` to `Paper` and `Providers:Execution` to `Paper` (`check-config` refuses a mismatch). The bot then also
+**simulates** the orders it would place, against the live option price, and reports them in rupees. No order is ever sent to a broker.
+
+- **Sizing.** `Execution:MaxLossPerTradeRupees` and `MaxDailyLossRupees` (0 means no limit) cap the lots: the estimated loss per
+  lot at the stop is delta x R x lot size plus `CostPerTradeRupees`, and lots = min(`Execution:Lots`, floor(cap / loss per lot)).
+  If even one lot is too much, there is no order: you still get the alert, plus a line saying why.
+- **Lot size** comes from the instrument catalog. The Fyers option chain does not carry it, so until Phase 5 add
+  `Execution:LotSizes` (for example `{ "NIFTY": 75 }`, from the exchange circular) and `Execution:OptionTickSize`. `check-config`
+  warns that these go stale when an exchange changes a lot size.
+- **Entry** is a marketable limit: last price + `EntryLimitBufferPercent` (0.5), rounded up to the tick, cancelled if not filled in
+  `EntryFillTimeoutSeconds` (20). **Exits** are market orders. Fills are `Paper:SlippagePercent` (0.5) worse than the last price,
+  rounded against you, so paper results are not flattering.
+- **Result** per trade = (exit - entry) x units, minus `CostPerTradeRupees`. Each exit message ends with it; the 15:20 summary adds
+  a "Paper:" line with the day and the month, and on the last trading day of the ISO week a weekly summary follows.
+- **Safe to restart.** Every order has a stable id such as `ORB-20261222-NIFTY-0940-BUY`, kept in the journal; a restart rebuilds
+  the paper position from it and never orders twice. If the journal and the simulated account disagree, orders halt and you are told.
+- **`/stop` closes the paper position** (alerts-only mode just stops new entries, as before; `Execution:ExitOnKillSwitch` can turn
+  this off).
+- Confirm buttons (Place / Skip in Telegram) are not built; paper orders go out automatically. See
+  [docs/decisions/0004-phase-4-choices.md](docs/decisions/0004-phase-4-choices.md).
 
 ### If something goes wrong
 

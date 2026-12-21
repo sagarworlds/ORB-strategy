@@ -21,11 +21,11 @@ internal static class LiveConfig
 
     private static string P(string path) => path.Replace('\\', '/');
 
-    public static string Json(CliHarness h, int port = 5005, string channels = "\"Telegram\", \"Console\"", string mode = "AlertsOnly", string extra = "", bool fyersSecret = true) =>
+    public static string Json(CliHarness h, int port = 5005, string channels = "\"Telegram\", \"Console\"", string mode = "AlertsOnly", string execution = "", string extra = "", bool fyersSecret = true) =>
         $$"""
         {
-          "Execution": { "Mode": "{{mode}}", "Lots": 1 },
-          "Providers": { "MarketData": "Fyers", "Catalog": "Fyers", "Session": "Fyers", "Execution": "None" },
+          "Execution": { "Mode": "{{mode}}", "Lots": 1{{execution}} },
+          "Providers": { "MarketData": "Fyers", "Catalog": "Fyers", "Session": "Fyers", "Execution": "{{(mode == "Paper" ? "Paper" : "None")}}" },
           "Notifications": { "Channels": [ {{channels}} ] },
           "Journal": { "Path": "{{P(Path.Combine(h.Root, "data", "journal.db"))}}" },
           "Calendar": { "Path": "{{P(h.CalendarPath)}}" },

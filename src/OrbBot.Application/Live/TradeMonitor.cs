@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using OrbBot.Application.Execution;
 using OrbBot.Core.Domain;
 using OrbBot.Core.Engines;
 using OrbBot.Core.Ports;
@@ -18,6 +19,8 @@ public sealed class TradeMonitor
     private readonly JournalWriter _journal;
     private readonly AlertService _alerts;
     private readonly FailureTracker _failures;
+    private readonly IExecutionGateway _gateway;
+    private readonly IKillSwitch _kill;
     private readonly TimeProvider _clock;
     private readonly LiveOptions _options;
     private readonly ILogger<TradeMonitor> _logger;
@@ -28,11 +31,15 @@ public sealed class TradeMonitor
     /// <param name="journal">The journal writer.</param>
     /// <param name="alerts">The alert service.</param>
     /// <param name="failures">Counts failures in a row.</param>
+    /// <param name="gateway">Places the exit orders when orders are being placed.</param>
+    /// <param name="kill">The kill switch, which exits the trade when orders are being placed.</param>
     /// <param name="clock">The clock.</param>
     /// <param name="options">Timing settings.</param>
     /// <param name="logger">Logger.</param>
-    public TradeMonitor(IQuoteSource quotes, ExitEngine exit, JournalWriter journal, AlertService alerts, FailureTracker failures, TimeProvider clock, LiveOptions options, ILogger<TradeMonitor> logger)
+    public TradeMonitor(IQuoteSource quotes, ExitEngine exit, JournalWriter journal, AlertService alerts, FailureTracker failures, IExecutionGateway gateway, IKillSwitch kill, TimeProvider clock, LiveOptions options, ILogger<TradeMonitor> logger)
     {
+        ArgumentNullException.ThrowIfNull(gateway);
+        ArgumentNullException.ThrowIfNull(kill);
         ArgumentNullException.ThrowIfNull(quotes);
         ArgumentNullException.ThrowIfNull(exit);
         ArgumentNullException.ThrowIfNull(journal);
@@ -46,6 +53,8 @@ public sealed class TradeMonitor
         _journal = journal;
         _alerts = alerts;
         _failures = failures;
+        _gateway = gateway;
+        _kill = kill;
         _clock = clock;
         _options = options;
         _logger = logger;
@@ -85,7 +94,10 @@ public sealed class TradeMonitor
                 lastGoodPrice = now;
                 staleAlerted = false;
 
-                ExitStep step = _exit.OnPrice(trade, quote.LastTradedPrice, now);
+                // With orders in play the kill switch also closes the position (spec section 5.3); in alerts-only mode it never does.
+                ExitStep step = _options.ExitOnKillSwitch && _kill.IsTriggered
+                    ? _exit.ExitNow(trade, ExitReason.KillSwitch, quote.LastTradedPrice, now)
+                    : _exit.OnPrice(trade, quote.LastTradedPrice, now);
                 trade = await ApplyAsync(trade, step, plan, day, ct).ConfigureAwait(false);
                 onUpdate?.Invoke(trade);
             }
@@ -123,6 +135,7 @@ public sealed class TradeMonitor
                     string exitKey = $"exit:{day:yyyy-MM-dd}:{fillIndex}";
                     await _journal.WriteAsync(day, JournalKind.ExitRecorded, exitKey, $"{exited.Fill.Reason} at {exited.Fill.Level}", new ExitRecordedPayload(exited.Fill, ltp), ct).ConfigureAwait(false);
                     await _alerts.SendOnceAsync(day, exitKey, new Notification(NotificationKind.Exit, AlertComposer.Exit(before.Signal, exited.Fill, exited.TradeClosed, ltp)), ct).ConfigureAwait(false);
+                    await _gateway.ExitAsync(before.Signal, exited.Fill, fillIndex, exited.TradeClosed, day, ct).ConfigureAwait(false);
                     fillIndex++;
                     break;
 

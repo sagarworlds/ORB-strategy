@@ -93,17 +93,75 @@ public sealed class CheckConfigCommandTests : IDisposable
         Assert.Contains("WARN  A STOP file exists", output, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("Paper", "Phase 4")]
-    [InlineData("Live", "Phase 5")]
-    public async Task Modes_that_do_not_exist_yet_are_refused(string mode, string phase)
+    [Fact]
+    public async Task Live_mode_is_refused_until_phase_five_and_names_the_env_var()
     {
-        Good(LiveConfig.Json(_h, mode: mode));
+        Good(LiveConfig.Json(_h, mode: "Live"));
 
         (int code, string output, _) = await Check();
 
         Assert.Equal(2, code);
-        Assert.Contains(phase, output, StringComparison.Ordinal);
+        Assert.Contains("Phase 5", output, StringComparison.Ordinal);
+        Assert.Contains("ORBBOT_ENABLE_LIVE_ORDERS", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_unknown_mode_is_refused()
+    {
+        Good(LiveConfig.Json(_h, mode: "Papper"));
+
+        (int code, string output, _) = await Check();
+
+        Assert.Equal(2, code);
+        Assert.Contains("Execution:Mode 'Papper' is not a mode", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Paper_mode_runs_and_warns_about_a_missing_loss_limit()
+    {
+        Good(LiveConfig.Json(_h, mode: "Paper"));
+
+        (int code, string output, _) = await Check();
+
+        Assert.Equal(0, code);
+        Assert.Contains("Mode: paper trading (simulated orders; no real order is ever sent).", output, StringComparison.Ordinal);
+        Assert.Contains("WARN  No loss limit is set", output, StringComparison.Ordinal);
+        Assert.Contains("Paper fills assume 0.5% slippage", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("ERROR", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Paper_mode_warns_when_lot_sizes_come_from_the_config()
+    {
+        Good(LiveConfig.Json(_h, mode: "Paper", execution: ", \"MaxLossPerTradeRupees\": 3000, \"LotSizes\": { \"NIFTY\": 75 }"));
+
+        (int code, string output, _) = await Check();
+
+        Assert.Equal(0, code);
+        Assert.Contains("WARN  Lot sizes for NIFTY come from Execution:LotSizes", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("No loss limit is set", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_mode_and_the_execution_adapter_must_agree()
+    {
+        Good(LiveConfig.Json(_h, mode: "Paper").Replace("\"Execution\": \"Paper\"", "\"Execution\": \"None\"", StringComparison.Ordinal));
+
+        (int code, string output, _) = await Check();
+
+        Assert.Equal(2, code);
+        Assert.Contains("Providers:Execution is 'None' but Execution:Mode is 'Paper'", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_bad_paper_setting_is_named()
+    {
+        Good(LiveConfig.Json(_h, mode: "Paper", extra: ", \"Paper\": { \"SlippagePercent\": \"lots\" }"));
+
+        (int code, string output, _) = await Check();
+
+        Assert.Equal(2, code);
+        Assert.Contains("Paper:SlippagePercent 'lots' is not a number", output, StringComparison.Ordinal);
     }
 
     [Fact]
