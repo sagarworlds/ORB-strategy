@@ -5,4 +5,5 @@ namespace OrbBot.Cli;
 /// <param name="Error">Where problems are printed.</param>
 /// <param name="Clock">The clock.</param>
 /// <param name="HttpHandler">A replacement HTTP handler; null uses the real network. Tests pass recorded responses.</param>
-public sealed record CliEnvironment(TextWriter Out, TextWriter Error, TimeProvider Clock, HttpMessageHandler? HttpHandler = null);
+/// <param name="In">Where pasted input is read from; null means the console.</param>
+public sealed record CliEnvironment(TextWriter Out, TextWriter Error, TimeProvider Clock, HttpMessageHandler? HttpHandler = null, TextReader? In = null);
