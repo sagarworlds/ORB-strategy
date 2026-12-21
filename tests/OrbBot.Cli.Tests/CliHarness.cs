@@ -40,11 +40,20 @@ internal sealed class CliHarness : IDisposable
 
     public void WriteConfig(string json) => File.WriteAllText(ConfigPath, json);
 
-    public async Task<(int Code, string Out, string Error)> RunAsync(string[] args, HttpMessageHandler? handler = null)
+    /// <summary>A calendar that covers this year and next, so a check has nothing to warn about.</summary>
+    public void WriteFullCalendar() =>
+        File.WriteAllText(CalendarPath, """{ "NSE": { "2026": { "holidays": [] }, "2027": { "holidays": [] } }, "BSE": { "2026": { "holidays": [] }, "2027": { "holidays": [] } } }""");
+
+    /// <summary>The Fyers key ring and token folders used by <see cref="LiveConfig"/>.</summary>
+    public string Keys => Path.Combine(Root, "keys");
+
+    public string Tokens => Path.Combine(Root, "tokens");
+
+    public async Task<(int Code, string Out, string Error)> RunAsync(string[] args, HttpMessageHandler? handler = null, TextReader? input = null)
     {
         var output = new StringWriter();
         var error = new StringWriter();
-        int code = await CliApp.RunAsync(args, new CliEnvironment(output, error, Clock, handler), CancellationToken.None);
+        int code = await CliApp.RunAsync(args, new CliEnvironment(output, error, Clock, handler, input), CancellationToken.None);
         return (code, output.ToString(), error.ToString());
     }
 

@@ -1,8 +1,8 @@
 # Fyers adapter notes
 
-What `OrbBot.Adapters.Fyers` does today (Phase 2): historical candles for NIFTY, BANKNIFTY and SENSEX spot indices over
-plain REST, plus the mapping from a profile-check response to a session status. Live quotes, the login flow and the
-instrument catalog arrive in Phase 3. Everything Fyers-specific stays inside this project.
+What `OrbBot.Adapters.Fyers` does (Phases 2 and 3): historical candles, live index and option quotes, the daily login, and
+expiries and strikes from the option chain, for NIFTY, BANKNIFTY and SENSEX, over plain REST. Everything Fyers-specific
+stays inside this project.
 
 ## Read this before trusting a download
 
@@ -44,3 +44,34 @@ and stops with `DataCorrupt` naming the cause. A day of data shifted by the IST 
 The Fyers login and token storage (Data Protection) are Phase 3. Until then you log in on the Fyers site yourself and give
 the downloader today's token through `dotnet user-secrets` or the `Fyers__AccessToken` environment variable. Never put it in
 a file in the repository. The adapter sends it only in the `Authorization` header and never logs it; a test checks that.
+
+## Phase 3 additions: also unverified
+
+These were written the same way as the history calls, from memory of the v3 API, with the Fyers site unreachable. Each is
+parsed defensively and fails closed: a wrong assumption makes the alert say "could not be selected" or "price unavailable"
+and the trade is still managed on the index. It never silently picks a wrong option.
+
+| Item | What the adapter assumes | If it is wrong |
+|---|---|---|
+| Login link | `GET {base}/api/v3/generate-authcode?client_id=&redirect_uri=&response_type=code&state=` | The link will not open the Fyers login page; fix `FyersBrokerSession.BuildLoginUrl` |
+| Redirect | the browser comes back to the registered redirect with `auth_code` (or `code`) and `state` | `ExtractAuthCode` finds no code and says so |
+| Code exchange | `POST {base}/api/v3/validate-authcode` with JSON `grant_type`, `appIdHash`, `code`; answer has `access_token` | The login reports Fyers' own message; fix `CompleteLoginAsync` |
+| `appIdHash` | SHA-256 of `appId:secretKey`, lowercase hex | Fyers refuses the code; the test pins the formula |
+| Session check | `GET {base}/api/v3/profile` with `Authorization: appId:token` | A good token may look expired and prompt a needless login |
+| Token lifetime | valid for the day it was issued; a token from an earlier date is never used | A token that lives longer is simply re-requested each day |
+| Quotes | `GET {base}/data/quotes?symbols=` answers `d[].n` and `d[].v.lp` | `ParseLastPrice` refuses anything that is not a clear price |
+| Option chain | `GET {base}/data/options-chain-v3?symbol=&strikecount=&timestamp=`; `data.expiryData[].date` (dd-MM-yyyy) and `.expiry`; `data.optionsChain[].symbol`, `.strike_price`, `.option_type` | The catalog reports `DataCorrupt` and the alert falls back to index levels |
+| Nearest expiry | the first listed expiry on or after the trade date; refused if it is more than 14 days away | A guard against reading the wrong field |
+| Lot and tick size | **not in the option chain**, so `GetContractAsync` refuses | Phase 5 needs the instrument master before sizing orders |
+| Delta | not available, so the configured default (0.65) is used and the alert says "default" | None needed |
+
+### Verifying the live parts safely (about fifteen minutes, on a day you are free to experiment)
+
+1. Fill in the secrets and run `orbbot check-config`, then `orbbot login`. If the browser shows the Fyers page and the command
+   ends with "login done", the login link, redirect and code exchange are right.
+2. Run `orbbot login` again: "Already logged in" means the profile check is right.
+3. Start the worker after market close and send `/status` from Telegram. After 09:30 on a trading day the range message
+   proves the history and the 15-minute candle timing.
+4. On the first signal day watch the "Option:" line of the alert. If it says "could not be selected" or "price unavailable",
+   the message names the reason; paste it and the real response shape can be fixed in minutes.
+5. Save one real response of each kind into the test fixtures and change "unverified" to "confirmed" in the tables above.

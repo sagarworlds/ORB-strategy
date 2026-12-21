@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/OrbBot.Core/OrbBot.Core.csproj" />
+    <ProjectReference Include="../../src/OrbBot.Notifications.Telegram/OrbBot.Notifications.Telegram.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -118,6 +118,23 @@ public sealed class DayEngine
             : throw new InvalidOperationException($"Cannot close a trade while the day is {state.Status}.");
     }
 
+    /// <summary>
+    /// Records that the signal that just took the day was not traded because the bot was not ready when it completed
+    /// (a late login or start). No entry is made and the day is over (spec section 3.7 default for missed signals).
+    /// </summary>
+    /// <param name="state">The day in which a signal was just accepted.</param>
+    /// <returns>The day, now over.</returns>
+    /// <exception cref="InvalidOperationException">No signal has been accepted.</exception>
+    [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Engines are injected dependencies; callers use one uniform instance API.")]
+    public DayState MarkMissed(DayState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        return state.Status == DayStatus.TradeOpen
+            ? state with { Status = DayStatus.Missed }
+            : throw new InvalidOperationException($"Cannot mark a signal missed while the day is {state.Status}.");
+    }
+
     private static List<Candle> RouteCandles(DayState state, IReadOnlyList<Candle> candles, List<DayEvent> events)
     {
         var routable = new List<Candle>();

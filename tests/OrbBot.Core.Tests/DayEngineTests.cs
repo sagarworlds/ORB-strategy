@@ -224,4 +224,22 @@ public sealed class DayEngineTests
     {
         Assert.Throws<InvalidOperationException>(() => _engine.OnTradeClosed(Start()));
     }
+
+    [Fact]
+    public void A_signal_the_bot_was_not_ready_for_ends_the_day_with_no_trade()
+    {
+        DayState taken = _engine.OnCandlesClosed(Start(), [NiftyRange(), SensexRange(), .. NiftyBreak("09:30")]).State;
+
+        DayState missed = _engine.MarkMissed(taken);
+
+        Assert.Equal(DayStatus.Missed, missed.Status);
+        Assert.Empty(_engine.OnCandlesClosed(missed, SensexBreak("09:40")).Events);   // nothing more happens today
+        Assert.Empty(_engine.CloseEntryWindow(missed).Events);                          // and no "no trade today" message either
+    }
+
+    [Fact]
+    public void Missing_a_signal_that_was_never_accepted_is_a_logic_error()
+    {
+        Assert.Throws<InvalidOperationException>(() => _engine.MarkMissed(Start()));
+    }
 }

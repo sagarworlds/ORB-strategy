@@ -25,7 +25,8 @@ public sealed class ProjectGraphTests
         ["OrbBot.Notifications.Telegram"] = ["OrbBot.Core"],
     };
 
-    private static readonly string[] Hosts = ["OrbBot.Worker", "OrbBot.Cli"];
+    // Composition is the wiring both hosts share, so like them it may reference anything.
+    private static readonly string[] Hosts = ["OrbBot.Worker", "OrbBot.Cli", "OrbBot.Composition"];
 
     public static TheoryData<string> LayeredProjects()
     {

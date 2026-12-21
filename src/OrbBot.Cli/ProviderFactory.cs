@@ -28,7 +28,7 @@ internal static class ProviderFactory
                 return new CsvCandleStore(csvDirectory);
 
             case "FYERS":
-                FyersOptions fyers = FyersConfiguration.Read(configuration);
+                FyersOptions fyers = FyersOptionsReader.Read(configuration);
                 IReadOnlyList<string> problems = fyers.Validate();
                 if (problems.Count > 0)
                 {
