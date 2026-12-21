@@ -1,0 +1,28 @@
+# Build output
+bin/
+obj/
+*.user
+.vs/
+.idea/
+TestResults/
+coverage/
+
+# Runtime data (spec section 4.2): downloaded candles, instrument files, journal, backtest output
+data/
+reports/
+logs/
+*.db
+*.db-shm
+*.db-wal
+STOP
+
+# Secrets: never commit them (spec section 2)
+secrets.json
+appsettings.*.local.json
+*.local.json
+.env
+.env.*
+*.pfx
+*.key
+# Data Protection key ring holding the day's broker access token
+keys/

@@ -1,0 +1,9 @@
+# Spec section 2: "Read 'now' only through .NET TimeProvider, never DateTime.Now."
+# Violations fail the build via analyzer RS0030 (see .editorconfig).
+P:System.DateTime.Now;Read the current time from an injected TimeProvider.
+P:System.DateTime.UtcNow;Read the current time from an injected TimeProvider.
+P:System.DateTime.Today;Read the current time from an injected TimeProvider.
+P:System.DateTimeOffset.Now;Read the current time from an injected TimeProvider.
+P:System.DateTimeOffset.UtcNow;Read the current time from an injected TimeProvider.
+P:System.TimeZoneInfo.Local;All times are IST (Asia/Kolkata); resolve the zone explicitly.
+M:System.Threading.Thread.Sleep(System.Int32);Use Task.Delay with the injected TimeProvider.

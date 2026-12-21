@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore OrbBot.sln
+
+      - name: Build
+        run: dotnet build OrbBot.sln --no-restore --configuration Release
+
+      # CI never calls a live broker: contract tests run on recorded responses only.
+      - name: Test
+        run: dotnet test OrbBot.sln --no-build --configuration Release
