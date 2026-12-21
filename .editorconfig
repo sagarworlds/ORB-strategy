@@ -50,6 +50,7 @@ dotnet_diagnostic.CA2201.severity = warning
 
 # Logging volume is a few lines a minute, so LoggerMessage source generation buys nothing.
 dotnet_diagnostic.CA1848.severity = none
+dotnet_diagnostic.CA1873.severity = none
 
 # Spec section 2: time is read only through TimeProvider.
 dotnet_diagnostic.RS0030.severity = error

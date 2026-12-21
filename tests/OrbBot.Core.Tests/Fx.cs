@@ -9,7 +9,7 @@ namespace OrbBot.Core.Tests;
 /// <summary>Shared builders. The default range is the spec's worked example: L 25,800, H 25,880, so M 25,840.</summary>
 internal static class Fx
 {
-    /// <summary>A Monday.</summary>
+    /// <summary>A Tuesday (22 December 2026).</summary>
     public static readonly DateOnly Day = new(2026, 12, 22);
 
     public static readonly OpeningRange Worked = new(25_880m, 25_800m);

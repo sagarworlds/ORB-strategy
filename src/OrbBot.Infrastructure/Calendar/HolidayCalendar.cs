@@ -110,6 +110,13 @@ public sealed class HolidayCalendar : ITradingCalendar
                  && closed.Contains(tradeDate));
     }
 
+    /// <summary>Checks whether the file has an entry for an exchange and year.</summary>
+    /// <param name="exchange">The exchange.</param>
+    /// <param name="year">The year.</param>
+    /// <returns>True when the year is listed, even if it has no holidays.</returns>
+    public bool CoversYear(Exchange exchange, int year) =>
+        _closedDays.TryGetValue(exchange, out IReadOnlyDictionary<int, HashSet<DateOnly>>? years) && years.ContainsKey(year);
+
     /// <summary>Lists the years the owner still has to add (spec section 5.4).</summary>
     /// <param name="today">The current IST date.</param>
     /// <param name="exchanges">The exchanges the bot watches.</param>
