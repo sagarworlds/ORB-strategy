@@ -14,8 +14,8 @@ comes later and only on request. It does not depend on any one broker.
 
 | Phase | Scope | State |
 |---|---|---|
-| 0 | Repo and skeleton | in progress |
-| 1 | Core engine | not started |
+| 0 | Repo and skeleton | done |
+| 1 | Core engine | in review |
 | 2 | Backtester | not started |
 | 3 | Live alerts | not started |
 | 4 | Paper trading | not started |
@@ -58,6 +58,13 @@ docs/                             The spec and decision records.
 
 Dependencies point inward: `Core` ← `Application` ← adapters and hosts. `ProjectGraphTests` in
 `tests/OrbBot.Adapters.ContractTests` fails the build if a project references something its layer must not.
+
+## Holiday calendar
+
+The bot does not run on weekends, exchange holidays or special sessions such as Muhurat trading. Holidays come from
+`config/holidays.json`, which you create and update each year from the exchanges' official circulars. Copy
+[config/holidays.example.json](config/holidays.example.json) for the format; it is a sample, not a real calendar.
+Interpretations the engines make where the spec is silent are in [docs/decisions](docs/decisions).
 
 ## Configuration and secrets
 
