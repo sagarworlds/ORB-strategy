@@ -70,6 +70,15 @@ public enum JournalKind
 
     /// <summary>A paper trade closed, with its rupee result.</summary>
     PaperTradeClosed,
+
+    /// <summary>A real trade closed, with its rupee result.</summary>
+    LiveTradeClosed,
+
+    /// <summary>An order about to be sent. Written first, so an order is never sent again just because its answer was lost.</summary>
+    OrderIntent,
+
+    /// <summary>The option price and delta a protective stop is worked out from.</summary>
+    ProtectionBasis,
 }
 
 /// <summary>One journal row.</summary>

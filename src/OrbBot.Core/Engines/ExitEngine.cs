@@ -21,6 +21,11 @@ public sealed class ExitEngine
         _settings = settings;
     }
 
+    /// <summary>Whether the time exit is due.</summary>
+    /// <param name="time">The time.</param>
+    /// <returns>True from the time-exit time onwards.</returns>
+    public bool IsTimeExitDue(DateTimeOffset time) => Ist.TimeOf(time) >= _settings.TimeExit;
+
     /// <summary>Feeds one live index price.</summary>
     /// <param name="state">The trade before the update.</param>
     /// <param name="price">The index price.</param>

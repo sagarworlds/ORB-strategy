@@ -18,6 +18,9 @@ public enum OrderType
 
     /// <summary>Fill only at the limit price or better.</summary>
     Limit,
+
+    /// <summary>Rest at the broker until the price reaches the trigger, then become a limit order. Used for the protective stop.</summary>
+    StopLimit,
 }
 
 /// <summary>The product class of an order. Everything here is intraday and must be flat by the time exit.</summary>
@@ -41,6 +44,15 @@ public enum OrderStatus
 
     /// <summary>Cancelled by request.</summary>
     Cancelled,
+
+    /// <summary>Accepted and resting at the broker, such as a protective stop that has not triggered.</summary>
+    Working,
+
+    /// <summary>
+    /// The executor cannot tell what became of the order, for example the connection dropped after it was sent. It may or may
+    /// not exist at the broker, so it is never sent again and no further order is placed until the owner has checked.
+    /// </summary>
+    Unknown,
 }
 
 /// <summary>
@@ -54,6 +66,7 @@ public enum OrderStatus
 /// <param name="Product">The product class.</param>
 /// <param name="ClientOrderId">Built from date, underlying and signal. An executor never acts on the same id twice.</param>
 /// <param name="FillTimeout">How long a limit order may rest before it is cancelled.</param>
+/// <param name="TriggerPrice">The trigger price; required for a stop-limit order.</param>
 public sealed record OrderRequest(
     Contract Contract,
     OrderSide Side,
@@ -62,7 +75,8 @@ public sealed record OrderRequest(
     decimal? LimitPrice,
     ProductType Product,
     string ClientOrderId,
-    TimeSpan FillTimeout);
+    TimeSpan FillTimeout,
+    decimal? TriggerPrice = null);
 
 /// <summary>The outcome of an order.</summary>
 /// <param name="ClientOrderId">The id the bot gave it.</param>

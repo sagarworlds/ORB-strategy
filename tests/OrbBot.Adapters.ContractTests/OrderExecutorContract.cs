@@ -210,4 +210,18 @@ public abstract class OrderExecutorContract
         Assert.Equal(OrderStatus.Rejected, cancelUnknown.Status);
         Assert.Single(await executor.GetOpenPositionsAsync(CancellationToken.None));   // the position is untouched
     }
+
+    [Fact]
+    public async Task An_order_can_be_found_by_the_bots_id_and_an_id_never_sent_is_not_found()
+    {
+        (IOrderExecutor executor, JumpingClock clock, _) = Setup();
+        OrderResult placed = await Place(executor, clock, Order("A-1", lots: 2));
+
+        OrderResult? found = await executor.FindAsync("A-1", CancellationToken.None);
+        OrderResult? never = await executor.FindAsync("A-2", CancellationToken.None);
+
+        Assert.NotNull(found);
+        Assert.Equal((placed.BrokerOrderId, OrderStatus.Filled, 2), (found.BrokerOrderId, found.Status, found.FilledLots));
+        Assert.Null(never);
+    }
 }

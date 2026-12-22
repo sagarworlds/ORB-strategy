@@ -49,6 +49,11 @@ public sealed class PaperOrderExecutor : IOrderExecutor, IRestorableExecutor
             return Refuse(id, brokerId, "An order needs a client order id.");
         }
 
+        if (request.Type == OrderType.StopLimit)
+        {
+            return Refuse(id, brokerId, "The paper executor does not hold stop orders; the protective stop is for live orders.");
+        }
+
         if (request.Lots < 1 || (request.Type == OrderType.Limit && request.LimitPrice is not > 0))
         {
             return Refuse(id, brokerId, "An order needs at least 1 lot, and a limit order needs a limit price.");
@@ -83,6 +88,16 @@ public sealed class PaperOrderExecutor : IOrderExecutor, IRestorableExecutor
             {
                 _inFlight.Remove(id);
             }
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<OrderResult?> FindAsync(string clientOrderId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(clientOrderId);
+        lock (_gate)
+        {
+            return Task.FromResult(_orders.GetValueOrDefault(clientOrderId));
         }
     }
 
