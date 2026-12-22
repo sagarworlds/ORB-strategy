@@ -362,6 +362,15 @@ public sealed class LiveSession
         // Idempotent on the order id: if the entry was already placed this does nothing; if the crash came before it, it is placed now
         // (and refused as too late if the signal is older than the entry-delay limit).
         await _gateway.EnterAsync(payload.Signal, ctx.Plan, payload.Lots, ctx.Date, ct).ConfigureAwait(false);
+
+        // An exit is journaled before it is sold. If the bot died in between, the trade looks closed here while the position is
+        // still open, so every recorded exit is offered again; one that was sold is not sold twice.
+        for (int i = 0; i < trade.Fills.Count; i++)
+        {
+            bool closedIt = !trade.IsOpen && i == trade.Fills.Count - 1;
+            await _gateway.ExitAsync(payload.Signal, trade.Fills[i], i, closedIt, ctx.Date, ct).ConfigureAwait(false);
+        }
+
         _logger.LogInformation("Restored today's trade from the journal ({Fills} exit(s) so far)", trade.Fills.Count);
     }
 

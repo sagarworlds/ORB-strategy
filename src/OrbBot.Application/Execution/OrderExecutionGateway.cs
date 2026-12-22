@@ -281,10 +281,22 @@ public sealed class OrderExecutionGateway : IExecutionGateway
 
         for (int pass = 0; pass < ExitAttempts; pass++)
         {
-            // Out of attempts: the owner has been told, and the protective stop is left alone rather than cancelled for nothing.
-            if ((await _sender.OrdersAsync(day, ct).ConfigureAwait(false)).Count(IsThisExit) >= ExitAttempts)
+            // Already done (an exit replayed after a restart), or out of attempts: either way the protective stop is left alone
+            // rather than cancelled for nothing.
+            OrderEventPayload[] earlier = (await _sender.OrdersAsync(day, ct).ConfigureAwait(false)).Where(IsThisExit).ToArray();
+            if (wanted is int all && earlier.Sum(o => o.FilledLots) >= all)
             {
+                foreach (OrderEventPayload sold in earlier.Where(o => o.Status == OrderStatus.Filled))
+                {
+                    await ReportExitAsync(signal, reason, sold, day, ct).ConfigureAwait(false); // the crash may have eaten the message
+                }
+
                 return;
+            }
+
+            if (earlier.Length >= ExitAttempts)
+            {
+                return; // the owner has been told
             }
 
             bool released = await _protection.ReleaseAsync(day, ct).ConfigureAwait(false);

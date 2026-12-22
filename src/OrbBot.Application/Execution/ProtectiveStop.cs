@@ -128,7 +128,7 @@ public sealed class ProtectiveStop : IStopProtection
         }
         else
         {
-            await _alerts.SendOnceAsync(day, $"order:{placed.ClientOrderId}", new Notification(NotificationKind.Warning, OrderComposer.StopFailed(_mode.Tag, placed)), ct).ConfigureAwait(false);
+            await _alerts.SendOnceAsync(day, RefusedKey(placed), new Notification(NotificationKind.Warning, OrderComposer.StopFailed(_mode.Tag, placed)), ct).ConfigureAwait(false);
         }
     }
 
@@ -166,13 +166,19 @@ public sealed class ProtectiveStop : IStopProtection
     public async Task<bool> CheckAsync(DateOnly day, CancellationToken ct)
     {
         bool sold = false;
-        foreach (OrderEventPayload stop in await RestingAsync(day, ct).ConfigureAwait(false))
+        IReadOnlyList<OrderEventPayload> orders = await _sender.OrdersAsync(day, ct).ConfigureAwait(false);
+        foreach (OrderEventPayload stop in orders.Where(o => o.TriggerPrice is not null))
         {
             OrderEventPayload now = await _sender.RefreshAsync(stop, day, ct).ConfigureAwait(false);
             if (now.Status == OrderStatus.Filled)
             {
+                // Also a stop found filled at start-up, after it triggered while the bot was down. Reporting is once only.
                 await ReportSoldAsync(now, day, ct).ConfigureAwait(false);
                 sold = true;
+            }
+            else if (now.Status == OrderStatus.Rejected)
+            {
+                await _alerts.SendOnceAsync(day, RefusedKey(now), new Notification(NotificationKind.Warning, OrderComposer.StopFailed(_mode.Tag, now)), ct).ConfigureAwait(false);
             }
             else if (now.Status == OrderStatus.Working
                 && await _account.HeldLotsAsync(now.Contract.Instrument, ct).ConfigureAwait(false) is int lots
@@ -204,6 +210,9 @@ public sealed class ProtectiveStop : IStopProtection
 
     private Task<bool> WarnAsync(DateOnly day, string what, string reason, CancellationToken ct) =>
         _alerts.SendOnceAsync(day, $"stop-{what}:{day:yyyy-MM-dd}", new Notification(NotificationKind.Warning, $"{_mode.Tag} · {reason}; the bot still manages the exit"), ct);
+
+    // One key for "there is no stop", whether it was refused when placed or taken back later, so it is said once.
+    private static string RefusedKey(OrderEventPayload stop) => $"stop-refused:{stop.ClientOrderId}";
 
     private static decimal RoundDown(decimal value, decimal tick) =>
         tick > 0 ? Math.Floor(value / tick) * tick : Math.Round(value, 2, MidpointRounding.ToNegativeInfinity);

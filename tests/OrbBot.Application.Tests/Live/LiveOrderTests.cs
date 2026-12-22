@@ -288,4 +288,51 @@ public sealed class LiveOrderTests
         Assert.Empty(broker.Hazards);
         Assert.Equal(0, broker.Held);
     }
+
+    [Fact]
+    public async Task An_exit_the_bot_died_before_selling_is_sold_after_the_restart()
+    {
+        (LiveHarness h, FakeBroker broker) = LiveTrading();
+        broker.CrashBeforeTakingSale = true;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => h.RunDayAsync());
+        Assert.Equal(1, broker.Held);
+        broker.CrashBeforeTakingSale = false;
+
+        await h.RunDayAsync();
+
+        Assert.Equal(0, broker.Held);
+        Assert.Empty(broker.Hazards);
+        Assert.Single(broker.Placed, o => o.Type == OrderType.Market);
+        Assert.Single(h.Journal.Of(JournalKind.LiveTradeClosed));
+    }
+
+    [Fact]
+    public async Task A_stop_that_triggered_while_the_bot_was_down_is_reported_after_the_restart()
+    {
+        (LiveHarness h, FakeBroker broker) = LiveTrading(LiveDay.Steps(("12:00", 25_960m)));
+        using var crash = new CancellationTokenSource();
+        Task first = h.NewSession().RunDayAsync(LiveDay.Date, crash.Token);
+        await h.Clock.RunUntilAsync(first, At("10:00"));
+        await crash.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        broker.TriggerStop();
+
+        await h.RunDayAsync();
+
+        Assert.Equal([Buy, Stop], broker.Log);
+        Assert.Empty(broker.Hazards);
+        Assert.Contains("LIVE · the protective stop sold 1 lot NIFTY 25850 CE @ 122.65", h.Texts(NotificationKind.Exit));
+        Assert.Single(h.Journal.Of(JournalKind.LiveTradeClosed));
+    }
+
+    [Fact]
+    public async Task A_stop_the_broker_takes_back_is_reported()
+    {
+        (LiveHarness h, FakeBroker broker) = LiveTrading(LiveDay.Steps(("12:00", 25_960m)));
+
+        await RunWithAsync(h, "10:00", broker.RejectRestingStop);
+
+        Assert.Equal([Buy, Stop, Sell], broker.Log);
+        Assert.Single(Warnings(h), w => w.StartsWith("LIVE · no protective stop is confirmed", StringComparison.Ordinal));
+    }
 }

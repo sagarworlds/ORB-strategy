@@ -45,6 +45,16 @@ internal sealed class FakeBroker(ScriptedQuotes quotes) : IOrderExecutor
     /// <summary>The process dies after the broker has taken the buy, before any answer arrives.</summary>
     public bool CrashAfterTakingEntry { get; set; }
 
+    /// <summary>The process dies before the broker ever receives the sale.</summary>
+    public bool CrashBeforeTakingSale { get; set; }
+
+    /// <summary>The broker takes back a stop it had accepted.</summary>
+    public void RejectRestingStop()
+    {
+        (string id, OrderResult order) = _orders.Single(o => o.Value.Status == OrderStatus.Working);
+        _orders[id] = order with { Status = OrderStatus.Rejected, Message = "rejected by the exchange" };
+    }
+
     /// <summary>Market sales are filled but the answer is lost.</summary>
     public bool LoseSaleAnswer { get; set; }
 
@@ -66,6 +76,11 @@ internal sealed class FakeBroker(ScriptedQuotes quotes) : IOrderExecutor
         {
             Hazards.Add($"sent {request.ClientOrderId} twice");
             return known with { IsDuplicate = true };
+        }
+
+        if (request.Side == OrderSide.Sell && request.Type == OrderType.Market && CrashBeforeTakingSale)
+        {
+            throw new OperationCanceledException("the process stopped");
         }
 
         string brokerId = $"B{++_next}";
