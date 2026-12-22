@@ -9,10 +9,10 @@ namespace OrbBot.Application.Execution;
 /// <param name="Trade">The trade.</param>
 public sealed record DatedTrade(DateOnly Day, ClosedTrade Trade);
 
-/// <summary>A closed paper trade result with the day it happened.</summary>
+/// <summary>A closed paper or live trade's rupee result with the day it happened.</summary>
 /// <param name="Day">The trading date.</param>
 /// <param name="Result">The rupee result.</param>
-public sealed record DatedPaperTrade(DateOnly Day, PaperResult Result);
+public sealed record DatedRupeeTrade(DateOnly Day, RupeeResult Result);
 
 /// <summary>
 /// Reads closed trades back from the journal for a span of dates. The journal is the one source of truth for results, so
@@ -41,16 +41,18 @@ public sealed class PerformanceReader
         return entries.Select(e => new DatedTrade(e.Day, JournalJson.Deserialize<ClosedTrade>(e.PayloadJson!))).ToArray();
     }
 
-    /// <summary>Reads closed paper trades, in rupees, between two dates inclusive.</summary>
+    /// <summary>Reads closed paper or live trades, in rupees, between two dates inclusive.</summary>
+    /// <param name="mode">Which results to read; paper and live are never mixed.</param>
     /// <param name="from">First date.</param>
     /// <param name="to">Last date.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The trades in date order.</returns>
     /// <exception cref="JournalException">The journal could not be read.</exception>
-    public async Task<IReadOnlyList<DatedPaperTrade>> PaperTradesAsync(DateOnly from, DateOnly to, CancellationToken ct)
+    public async Task<IReadOnlyList<DatedRupeeTrade>> RupeeTradesAsync(TradingMode mode, DateOnly from, DateOnly to, CancellationToken ct)
     {
-        IReadOnlyList<JournalEntry> entries = await ReadAsync(from, to, JournalKind.PaperTradeClosed, ct).ConfigureAwait(false);
-        return entries.Select(e => new DatedPaperTrade(e.Day, JournalJson.Deserialize<PaperResult>(e.PayloadJson!))).ToArray();
+        ArgumentNullException.ThrowIfNull(mode);
+        IReadOnlyList<JournalEntry> entries = await ReadAsync(from, to, mode.ClosedKind, ct).ConfigureAwait(false);
+        return entries.Select(e => new DatedRupeeTrade(e.Day, JournalJson.Deserialize<RupeeResult>(e.PayloadJson!))).ToArray();
     }
 
     private async Task<IReadOnlyList<JournalEntry>> ReadAsync(DateOnly from, DateOnly to, JournalKind kind, CancellationToken ct)

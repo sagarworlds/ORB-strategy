@@ -4,8 +4,8 @@ using OrbBot.Core.Domain;
 namespace OrbBot.Application.Execution;
 
 /// <summary>
-/// What the live session asks of order handling. In alerts-only mode nothing is ordered; in paper mode orders go to the
-/// simulated executor. The session does not know which it has, so a broker executor later changes nothing here.
+/// What the live session asks of order handling. In alerts-only mode nothing is ordered; otherwise orders go to the simulated
+/// executor or a broker's. The session does not know which it has.
 /// </summary>
 public interface IExecutionGateway
 {
@@ -35,6 +35,25 @@ public interface IExecutionGateway
     /// <param name="ct">Cancellation.</param>
     /// <returns>A task that completes when the exit has been handled.</returns>
     Task ExitAsync(Signal signal, ExitFill fill, int fillIndex, bool tradeClosed, DateOnly day, CancellationToken ct);
+
+    /// <summary>
+    /// Sells everything still held when the exit engine cannot act because no index price can be read: the time exit and the
+    /// kill switch must not depend on the price feed.
+    /// </summary>
+    /// <param name="signal">The traded signal.</param>
+    /// <param name="reason">Why the position is being closed.</param>
+    /// <param name="day">The trading date.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task that completes when the sale has been handled.</returns>
+    Task FlattenAsync(Signal signal, ExitReason reason, DateOnly day, CancellationToken ct);
+
+    /// <summary>Keeps any broker-side safety net matching the open position and the current stop level. Called while a trade is open.</summary>
+    /// <param name="signal">The traded signal.</param>
+    /// <param name="stopLevel">The trade's current index stop level.</param>
+    /// <param name="day">The trading date.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task that completes when the check is done.</returns>
+    Task ProtectAsync(Signal signal, decimal stopLevel, DateOnly day, CancellationToken ct);
 
     /// <summary>On start, restores the executor from the journal and reconciles the two before any action (spec section 8).</summary>
     /// <param name="day">The trading date.</param>
@@ -66,4 +85,10 @@ public sealed class NoExecutionGateway : IExecutionGateway
 
     /// <inheritdoc />
     public Task ReconcileAsync(DateOnly day, CancellationToken ct) => Task.CompletedTask;
+
+    /// <inheritdoc />
+    public Task FlattenAsync(Signal signal, ExitReason reason, DateOnly day, CancellationToken ct) => Task.CompletedTask;
+
+    /// <inheritdoc />
+    public Task ProtectAsync(Signal signal, decimal stopLevel, DateOnly day, CancellationToken ct) => Task.CompletedTask;
 }

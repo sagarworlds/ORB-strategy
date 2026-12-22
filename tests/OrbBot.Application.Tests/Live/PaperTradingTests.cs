@@ -63,7 +63,7 @@ public sealed class PaperTradingTests
         // Sell at T1: option 182.50 + 0.65 x 60 = 221.50, 0.5% worse = 220.3925, rounded DOWN to the tick = 220.35.
         Assert.Equal(220.35m, orders[1].FillPrice);
 
-        PaperResult result = h.Payload<PaperResult>(JournalKind.PaperTradeClosed);
+        RupeeResult result = h.Payload<RupeeResult>(JournalKind.PaperTradeClosed);
         Assert.Equal(75, result.LotSize);
         Assert.Equal(2_767.50m, result.GrossRupees);   // (220.35 - 183.45) x 75
         Assert.Equal(0m, result.CostRupees);
@@ -81,7 +81,7 @@ public sealed class PaperTradingTests
 
         await h.RunDayAsync();
 
-        PaperResult result = h.Payload<PaperResult>(JournalKind.PaperTradeClosed);
+        RupeeResult result = h.Payload<RupeeResult>(JournalKind.PaperTradeClosed);
         Assert.Equal(2_767.50m, result.GrossRupees);
         Assert.Equal(100m, result.CostRupees);
         Assert.Equal(2_667.50m, result.NetRupees);
@@ -94,7 +94,7 @@ public sealed class PaperTradingTests
 
         await h.RunDayAsync();
 
-        PaperResult result = h.Payload<PaperResult>(JournalKind.PaperTradeClosed);
+        RupeeResult result = h.Payload<RupeeResult>(JournalKind.PaperTradeClosed);
         Assert.True(result.NetRupees < 0);
         Assert.Contains("result −Rs ", Paper(h).Single(), StringComparison.Ordinal);
         Assert.Contains("Paper: −Rs ", h.Texts(NotificationKind.Summary).Single(), StringComparison.Ordinal);
@@ -123,7 +123,7 @@ public sealed class PaperTradingTests
 
         OrderEventPayload buy = OrdersIn(h).First(o => o.Side == OrderSide.Buy);
         Assert.Equal(2, buy.Lots);
-        Assert.Equal(2, h.Payload<PaperResult>(JournalKind.PaperTradeClosed).Lots);
+        Assert.Equal(2, h.Payload<RupeeResult>(JournalKind.PaperTradeClosed).Lots);
         Assert.Equal(2, h.Payload<TradeOpenedPayload>(JournalKind.TradeOpened).Lots);
     }
 
@@ -326,7 +326,7 @@ public sealed class PaperTradingTests
         OrderEventPayload[] orders = OrdersIn(h).ToArray();
         Assert.Equal(["ORB-20261222-NIFTY-0940-BUY", "ORB-20261222-NIFTY-0940-SELL0", "ORB-20261222-NIFTY-0940-SELL1"], orders.Select(o => o.ClientOrderId).ToArray());
         Assert.Equal([2, 1, 1], orders.Select(o => o.FilledLots).ToArray());
-        Assert.Equal(2, h.Payload<PaperResult>(JournalKind.PaperTradeClosed).Lots);
+        Assert.Equal(2, h.Payload<RupeeResult>(JournalKind.PaperTradeClosed).Lots);
         string[] sales = Paper(h).ToArray();
         Assert.Equal(2, sales.Length);
         Assert.Contains("(T1)", sales[0], StringComparison.Ordinal);
@@ -405,6 +405,8 @@ public sealed class PaperTradingTests
         public Task<OrderResult> PlaceAsync(OrderRequest request, CancellationToken ct) => throw new InvalidOperationException("no order may be placed while halted");
 
         public Task<OrderResult> CancelAsync(string clientOrderId, CancellationToken ct) => throw new InvalidOperationException("nothing to cancel");
+
+        public Task<OrderResult?> FindAsync(string clientOrderId, CancellationToken ct) => Task.FromResult<OrderResult?>(null);
 
         public Task<IReadOnlyList<Position>> GetOpenPositionsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<Position>>([stray]);
     }

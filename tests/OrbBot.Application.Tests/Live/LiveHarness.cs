@@ -141,27 +141,41 @@ internal sealed class LiveHarness
         LastGate = new SessionGate([.. Sessions], alerts, Clock, Options, NullLogger<SessionGate>.Instance);
         var planner = new OptionPlanner(Catalog, Quotes, Settings, NullLogger<OptionPlanner>.Instance);
         var exit = new ExitEngine(Settings);
-        LastGateway = Options.Mode == ExecutionMode.Paper
-            ? new PaperExecutionGateway(
-                Executor ?? new PaperOrderExecutor(Quotes, Paper, Clock, NullLogger<PaperOrderExecutor>.Instance),
-                Catalog,
-                Orders,
-                Options,
-                journal,
-                alerts,
-                new CallThrottle([new RateLimit(Orders.MaxOrdersPerSecond, TimeSpan.FromSeconds(1))], Clock),
-                Settings.ExitMode,
-                Clock,
-                NullLogger<PaperExecutionGateway>.Instance)
+        LastGateway = TradingMode.For(Options.Mode) is { } trading
+            ? NewGateway(trading, journal, alerts)
             : new NoExecutionGateway(Options.Lots);
         var monitor = new TradeMonitor(Quotes, exit, journal, alerts, failures, LastGateway, Kill, Clock, Options, NullLogger<TradeMonitor>.Instance);
         var day = new DayEngine(Settings, new OrbSignalEngine(Settings, new RiskFilter()));
 
         ITradingCalendar cal = calendar ?? new FixedCalendar();
         var reader = new PerformanceReader(Journal);
-        var weekly = new WeeklySummaryService(reader, cal, [.. Settings.Underlyings.Where(u => u.Enabled).Select(u => u.Underlying.Exchange).Distinct()], journal, alerts, Options.Mode == ExecutionMode.Paper);
+        var weekly = new WeeklySummaryService(reader, cal, [.. Settings.Underlyings.Where(u => u.Enabled).Select(u => u.Underlying.Exchange).Distinct()], journal, alerts, TradingMode.For(Options.Mode));
 
         return new LiveSession(Settings, Options, day, cal, fetcher, LastGate, planner, monitor, alerts, journal, Kill, LastGateway, reader, weekly, Snapshot, Clock, NullLogger<LiveSession>.Instance);
+    }
+
+    private OrderExecutionGateway NewGateway(TradingMode trading, JournalWriter journal, AlertService alerts)
+    {
+        IOrderExecutor executor = Executor ?? new PaperOrderExecutor(Quotes, Paper, Clock, NullLogger<PaperOrderExecutor>.Instance);
+        var sender = new OrderSender(executor, new CallThrottle([new RateLimit(Orders.MaxOrdersPerSecond, TimeSpan.FromSeconds(1))], Clock), journal);
+        var account = new BrokerAccount(executor, NullLogger<BrokerAccount>.Instance);
+        IStopProtection protection = trading == TradingMode.Live && Orders.ProtectiveStop
+            ? new ProtectiveStop(sender, account, Orders, journal, alerts, trading, Clock)
+            : new NoStopProtection();
+        return new OrderExecutionGateway(
+            sender,
+            account,
+            executor as IRestorableExecutor,
+            new ContractResolver(Catalog, Orders, NullLogger<ContractResolver>.Instance),
+            Orders,
+            Options,
+            journal,
+            alerts,
+            protection,
+            trading,
+            Settings.ExitMode,
+            Clock,
+            NullLogger<OrderExecutionGateway>.Instance);
     }
 
     public CommandProcessor NewCommands() =>

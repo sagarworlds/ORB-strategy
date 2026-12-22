@@ -10,11 +10,12 @@ namespace OrbBot.Application.Execution;
 /// <param name="Side">Buy or sell.</param>
 /// <param name="Lots">Lots requested.</param>
 /// <param name="Contract">The contract, with lot size.</param>
-/// <param name="Status">What became of it.</param>
+/// <param name="Status">What became of it; <see cref="OrderStatus.Unknown"/> from the moment before it is sent until an answer arrives.</param>
 /// <param name="FillPrice">The fill price per unit, if filled.</param>
 /// <param name="FilledLots">Lots filled.</param>
-/// <param name="LimitPrice">The limit price, for a limit order.</param>
+/// <param name="LimitPrice">The limit price, for a limit or stop-limit order.</param>
 /// <param name="Message">The executor's note.</param>
+/// <param name="TriggerPrice">The trigger price; set only for a protective stop.</param>
 public sealed record OrderEventPayload(
     string ClientOrderId,
     string BrokerOrderId,
@@ -25,9 +26,10 @@ public sealed record OrderEventPayload(
     decimal? FillPrice,
     int FilledLots,
     decimal? LimitPrice,
-    string Message);
+    string Message,
+    decimal? TriggerPrice = null);
 
-/// <summary>The rupee result of a closed paper trade.</summary>
+/// <summary>The rupee result of a closed trade, simulated or real.</summary>
 /// <param name="Underlying">The underlying code.</param>
 /// <param name="Direction">The trade direction.</param>
 /// <param name="Option">A label such as <c>NIFTY 25850 CE</c>.</param>
@@ -38,7 +40,7 @@ public sealed record OrderEventPayload(
 /// <param name="GrossRupees">Price difference times units, before costs.</param>
 /// <param name="CostRupees">Costs deducted.</param>
 /// <param name="NetRupees">Gross minus costs.</param>
-public sealed record PaperResult(
+public sealed record RupeeResult(
     string Underlying,
     Direction Direction,
     string Option,
@@ -64,20 +66,22 @@ public static class OrderJournal
         return $"ORB-{day:yyyyMMdd}-{signal.Underlying.Code}-{Core.Time.Ist.TimeOf(signal.CompletedAt):HHmm}-{suffix}";
     }
 
-    /// <summary>Reads the order actions of a day, oldest first.</summary>
+    /// <summary>Reads a day's orders, one per id as last known, in the order they were first sent.</summary>
     /// <param name="entries">The day's journal entries.</param>
-    /// <returns>The order payloads.</returns>
+    /// <returns>The orders.</returns>
     public static IReadOnlyList<OrderEventPayload> OrdersOf(IEnumerable<JournalEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
         return entries
-            .Where(e => e.Kind == JournalKind.OrderEvent && e.PayloadJson is not null)
+            .Where(e => e.Kind is JournalKind.OrderIntent or JournalKind.OrderEvent && e.PayloadJson is not null)
             .Select(e => JournalJson.Deserialize<OrderEventPayload>(e.PayloadJson!))
+            .GroupBy(o => o.ClientOrderId, StringComparer.Ordinal)
+            .Select(g => g.Last())
             .ToArray();
     }
 
     /// <summary>Works out what is open from the filled orders.</summary>
-    /// <param name="orders">The day's order payloads.</param>
+    /// <param name="orders">The day's orders.</param>
     /// <returns>The open positions: lots bought less lots sold, at the average buy price.</returns>
     public static IReadOnlyList<Position> OpenPositions(IEnumerable<OrderEventPayload> orders)
     {

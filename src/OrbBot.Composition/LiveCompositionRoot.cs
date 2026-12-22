@@ -81,7 +81,7 @@ public static class LiveCompositionRoot
 
         var reader = new PerformanceReader(journal);
         IReadOnlyList<Exchange> exchanges = config.Settings.Underlyings.Where(u => u.Enabled).Select(u => u.Underlying.Exchange).Distinct().ToArray();
-        var weekly = new WeeklySummaryService(reader, calendar.Value!, exchanges, writer, alerts, config.Live.Mode == ExecutionMode.Paper);
+        var weekly = new WeeklySummaryService(reader, calendar.Value!, exchanges, writer, alerts, TradingMode.For(config.Live.Mode));
 
         var session = new LiveSession(config.Settings, config.Live, day, calendar.Value!, fetcher, gate, planner, monitor, alerts, writer, kill, gateway, reader, weekly, snapshot, clock, logs.CreateLogger<LiveSession>());
         var commands = new CommandProcessor(snapshot, kill, sessions, gate, notifier, writer, clock, config.Settings, logs.CreateLogger<CommandProcessor>());
@@ -90,7 +90,10 @@ public static class LiveCompositionRoot
         return LoadResult.Success(new LiveApp(config, session, gateway, commands, commandSource, sessions, gate, listener, WindowsKeepAwake.ForCurrentPlatform(), notifier, snapshot, tokens, journal, http));
     }
 
-    /// <summary>Picks order handling by mode. Only Paper places (simulated) orders; Live does not exist yet and is refused when the configuration is read.</summary>
+    /// <summary>
+    /// Picks order handling by mode. No broker adapter places real orders yet, so Live never gets here: it is refused when the
+    /// configuration is read.
+    /// </summary>
     private static IExecutionGateway BuildGateway(OrbConfiguration config, IInstrumentCatalog? catalog, IQuoteSource quotes, JournalWriter writer, AlertService alerts, TimeProvider clock, ILoggerFactory logs)
     {
         if (config.Live.Mode != ExecutionMode.Paper)
@@ -99,8 +102,10 @@ public static class LiveCompositionRoot
         }
 
         var executor = new PaperOrderExecutor(quotes, config.Paper, clock, logs.CreateLogger<PaperOrderExecutor>());
-        var orderRate = new CallThrottle([new RateLimit(config.Orders.MaxOrdersPerSecond, TimeSpan.FromSeconds(1))], clock);
-        return new PaperExecutionGateway(executor, catalog, config.Orders, config.Live, writer, alerts, orderRate, config.Settings.ExitMode, clock, logs.CreateLogger<PaperExecutionGateway>());
+        var sender = new OrderSender(executor, new CallThrottle([new RateLimit(config.Orders.MaxOrdersPerSecond, TimeSpan.FromSeconds(1))], clock), writer);
+        var account = new BrokerAccount(executor, logs.CreateLogger<BrokerAccount>());
+        var contracts = new ContractResolver(catalog, config.Orders, logs.CreateLogger<ContractResolver>());
+        return new OrderExecutionGateway(sender, account, executor, contracts, config.Orders, config.Live, writer, alerts, new NoStopProtection(), TradingMode.Paper, config.Settings.ExitMode, clock, logs.CreateLogger<OrderExecutionGateway>());
     }
 
     private static CompositeNotifier BuildNotifier(OrbConfiguration config, TimeProvider clock, TextWriter console, CompositionOverrides? overrides, ILoggerFactory logs, out ICommandSource? commandSource)

@@ -94,15 +94,16 @@ public sealed class CheckConfigCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task Live_mode_is_refused_until_phase_five_and_names_the_env_var()
+    public async Task Test34_live_mode_is_refused_without_the_env_var_or_a_static_ip_and_names_both()
     {
         Good(LiveConfig.Json(_h, mode: "Live"));
 
         (int code, string output, _) = await Check();
 
         Assert.Equal(2, code);
-        Assert.Contains("Phase 5", output, StringComparison.Ordinal);
         Assert.Contains("ORBBOT_ENABLE_LIVE_ORDERS", output, StringComparison.Ordinal);
+        Assert.Contains("Execution:StaticIp", output, StringComparison.Ordinal);
+        Assert.Contains("no live order adapter", output, StringComparison.Ordinal);
     }
 
     [Fact]

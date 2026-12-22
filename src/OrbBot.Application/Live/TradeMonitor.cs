@@ -100,12 +100,26 @@ public sealed class TradeMonitor
                     : _exit.OnPrice(trade, quote.LastTradedPrice, now);
                 trade = await ApplyAsync(trade, step, plan, day, ct).ConfigureAwait(false);
                 onUpdate?.Invoke(trade);
+                if (trade.IsOpen)
+                {
+                    await _gateway.ProtectAsync(trade.Signal, trade.StopLevel, day, ct).ConfigureAwait(false);
+                }
             }
             catch (MarketDataException ex)
             {
                 string code = trade.Signal.Underlying.Code;
                 _logger.LogWarning(ex, "Reading the {Underlying} price failed ({Failure})", code, ex.Failure);
                 await _failures.RecordFailureAsync(day, "Price feed", ex.Message, ct).ConfigureAwait(false);
+
+                // Flat by the time exit, and out on the kill switch, even when there is no price to decide anything with.
+                if (_exit.IsTimeExitDue(now))
+                {
+                    await _gateway.FlattenAsync(trade.Signal, ExitReason.Time, day, ct).ConfigureAwait(false);
+                }
+                else if (_options.ExitOnKillSwitch && _kill.IsTriggered)
+                {
+                    await _gateway.FlattenAsync(trade.Signal, ExitReason.KillSwitch, day, ct).ConfigureAwait(false);
+                }
 
                 if (!staleAlerted && now - lastGoodPrice >= _options.StaleFeedAfter)
                 {

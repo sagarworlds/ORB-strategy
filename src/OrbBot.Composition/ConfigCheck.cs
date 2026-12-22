@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using OrbBot.Application.Execution;
 using OrbBot.Core.Domain;
 using OrbBot.Core.Ports;
 using OrbBot.Core.Settings;
@@ -61,8 +62,8 @@ public static class ConfigCheck
 
         OrbConfiguration config = read.Value!;
         findings.Add(new Finding(FindingSeverity.Ok, $"Strategy settings are valid; watching {string.Join(", ", config.Settings.Underlyings.Where(u => u.Enabled).Select(u => u.Underlying.Code))}."));
-        findings.Add(new Finding(FindingSeverity.Ok, $"Providers: data {config.Providers.MarketData}, catalog {config.Providers.Catalog}, session {config.Providers.Session}, orders {config.Providers.Execution}. Mode: {(config.Live.Mode == ExecutionMode.Paper ? "paper trading (simulated orders; no real order is ever sent)" : "alerts only")}."));
-        CheckPaper(config, findings);
+        findings.Add(new Finding(FindingSeverity.Ok, $"Providers: data {config.Providers.MarketData}, catalog {config.Providers.Catalog}, session {config.Providers.Session}, orders {config.Providers.Execution}. Mode: {Describe(config.Live.Mode)}."));
+        CheckOrders(config, findings);
 
         CheckChannels(config, findings);
         CheckCalendar(config, clock, findings);
@@ -77,16 +78,25 @@ public static class ConfigCheck
         return new ConfigReport(findings);
     }
 
-    private static void CheckPaper(OrbConfiguration config, List<Finding> findings)
+    private static string Describe(ExecutionMode mode) => mode switch
     {
-        if (config.Live.Mode != ExecutionMode.Paper)
+        ExecutionMode.Paper => "paper trading (simulated orders; no real order is ever sent)",
+        ExecutionMode.Live => "LIVE (real orders with real money)",
+        _ => "alerts only",
+    };
+
+    private static void CheckOrders(OrbConfiguration config, List<Finding> findings)
+    {
+        if (TradingMode.For(config.Live.Mode) is not { } trading)
         {
             return;
         }
 
+        string kind = trading.Title.ToLowerInvariant();
+
         if (config.Orders.MaxLossPerTradeRupees == 0 && config.Orders.MaxDailyLossRupees == 0)
         {
-            findings.Add(new Finding(FindingSeverity.Warning, "No loss limit is set (Execution:MaxLossPerTradeRupees and MaxDailyLossRupees are 0), so every paper trade uses the full Execution:Lots. Set one so the paper run tests your real sizing."));
+            findings.Add(new Finding(FindingSeverity.Warning, $"No loss limit is set (Execution:MaxLossPerTradeRupees and MaxDailyLossRupees are 0), so every {kind} trade uses the full Execution:Lots. Set one before trusting the run with your sizing."));
         }
 
         string[] watched = config.Settings.Underlyings.Where(u => u.Enabled).Select(u => u.Underlying.Code).ToArray();
@@ -101,11 +111,14 @@ public static class ConfigCheck
             string[] missing = watched.Where(c => !config.Orders.LotSizes.ContainsKey(c)).ToArray();
             if (missing.Length > 0)
             {
-                findings.Add(new Finding(FindingSeverity.Warning, $"No catalog is configured and Execution:LotSizes has no entry for {string.Join(", ", missing)}, so no paper order can be placed for them."));
+                findings.Add(new Finding(FindingSeverity.Warning, $"No catalog is configured and Execution:LotSizes has no entry for {string.Join(", ", missing)}, so no {kind} order can be placed for them."));
             }
         }
 
-        findings.Add(new Finding(FindingSeverity.Ok, $"Paper fills assume {config.Paper.SlippagePercent}% slippage and cost Rs {config.Orders.CostPerTradeRupees} a trade."));
+        if (trading == TradingMode.Paper)
+        {
+            findings.Add(new Finding(FindingSeverity.Ok, $"Paper fills assume {config.Paper.SlippagePercent}% slippage and cost Rs {config.Orders.CostPerTradeRupees} a trade."));
+        }
     }
 
     private static void CheckChannels(OrbConfiguration config, List<Finding> findings)

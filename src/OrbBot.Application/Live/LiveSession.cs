@@ -481,11 +481,11 @@ public sealed class LiveSession
         var month = new MonthSummary(results.Length, results.Count(r => r > 0), results.Count(r => r <= 0), results.Sum());
 
         string text = AlertComposer.Summary(ctx.Date, today, ctx.State.Status == DayStatus.Missed, month);
-        if (_options.Mode == ExecutionMode.Paper)
+        if (TradingMode.For(_options.Mode) is { } trading)
         {
-            IReadOnlyList<DatedPaperTrade> paper = await _performance.PaperTradesAsync(MonthRef.Of(ctx.Date).FirstDay, ctx.Date, ct).ConfigureAwait(false);
-            PaperResult? paperToday = paper.LastOrDefault(p => p.Day == ctx.Date)?.Result;
-            text += "\n" + PaperComposer.SummaryLine(paperToday, paper.Select(p => p.Result).ToArray());
+            IReadOnlyList<DatedRupeeTrade> monthOrders = await _performance.RupeeTradesAsync(trading, MonthRef.Of(ctx.Date).FirstDay, ctx.Date, ct).ConfigureAwait(false);
+            RupeeResult? ordersToday = monthOrders.LastOrDefault(p => p.Day == ctx.Date)?.Result;
+            text += "\n" + OrderComposer.SummaryLine(trading.Title, ordersToday, monthOrders.Select(p => p.Result).ToArray());
         }
 
         await _journal.WriteAsync(ctx.Date, JournalKind.DaySummary, $"summary:{D(ctx.Date)}", text.Split('\n')[0], null, ct).ConfigureAwait(false);
