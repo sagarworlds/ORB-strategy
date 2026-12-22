@@ -100,10 +100,6 @@ public sealed class TradeMonitor
                     : _exit.OnPrice(trade, quote.LastTradedPrice, now);
                 trade = await ApplyAsync(trade, step, plan, day, ct).ConfigureAwait(false);
                 onUpdate?.Invoke(trade);
-                if (trade.IsOpen)
-                {
-                    await _gateway.ProtectAsync(trade.Signal, trade.StopLevel, day, ct).ConfigureAwait(false);
-                }
             }
             catch (MarketDataException ex)
             {
@@ -130,6 +126,8 @@ public sealed class TradeMonitor
 
             if (trade.IsOpen)
             {
+                // The safety net is the broker's, so it is looked after whether or not the price feed is answering.
+                await _gateway.ProtectAsync(trade.Signal, trade.StopLevel, day, ct).ConfigureAwait(false);
                 await _clock.DelayAsync(_options.PricePollInterval, ct).ConfigureAwait(false);
             }
         }

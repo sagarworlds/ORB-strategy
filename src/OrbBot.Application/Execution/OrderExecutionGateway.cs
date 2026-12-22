@@ -199,6 +199,16 @@ public sealed class OrderExecutionGateway : IExecutionGateway
             await RecordResultAsync(signal, day, ct).ConfigureAwait(false);
         }
 
+        // An entry that had no answer may have one now; a filled one needs its protective stop straight away.
+        foreach (OrderEventPayload unanswered in (await _sender.OrdersAsync(day, ct).ConfigureAwait(false)).Where(o => o.Side == OrderSide.Buy && o.Status == OrderStatus.Unknown))
+        {
+            OrderEventPayload now = await _sender.RefreshAsync(unanswered, day, ct).ConfigureAwait(false);
+            if (now.Status != OrderStatus.Unknown)
+            {
+                await ReportEntryAsync(now, day, ct).ConfigureAwait(false);
+            }
+        }
+
         // While a sale of the bot's own is unanswered, a resting stop could sell the same lots a second time.
         IReadOnlyList<OrderEventPayload> orders = await _sender.OrdersAsync(day, ct).ConfigureAwait(false);
         if (!orders.Any(o => IsOwnSale(o) && o.Status is OrderStatus.Unknown or OrderStatus.Working))
@@ -271,11 +281,22 @@ public sealed class OrderExecutionGateway : IExecutionGateway
 
         for (int pass = 0; pass < ExitAttempts; pass++)
         {
+            // Out of attempts: the owner has been told, and the protective stop is left alone rather than cancelled for nothing.
+            if ((await _sender.OrdersAsync(day, ct).ConfigureAwait(false)).Count(IsThisExit) >= ExitAttempts)
+            {
+                return;
+            }
+
             bool released = await _protection.ReleaseAsync(day, ct).ConfigureAwait(false);
             orders = await _sender.OrdersAsync(day, ct).ConfigureAwait(false);
             int held = HeldLots(orders);
             if (held <= 0)
             {
+                if (orders.Any(o => o.Side == OrderSide.Buy && o.Status == OrderStatus.Unknown))
+                {
+                    await WarnAsync(day, $"unconfirmed:{prefix}", $"{_mode.Tag} · the exit is due but the entry was never confirmed, so nothing is being sold; check your positions now", ct).ConfigureAwait(false);
+                }
+
                 await RecordResultAsync(signal, day, ct).ConfigureAwait(false);
                 return; // nothing was bought (skipped or unfilled), or it is all sold already
             }
@@ -291,11 +312,6 @@ public sealed class OrderExecutionGateway : IExecutionGateway
             {
                 await HaltAsync(day, "a sale is unaccounted for, so nothing more will be sold (check your positions and order book now)", ct).ConfigureAwait(false);
                 return;
-            }
-
-            if (mine.Length >= ExitAttempts)
-            {
-                return; // this exit has had its attempts and the owner has been told
             }
 
             OrderEventPayload entry = orders.First(o => o.Side == OrderSide.Buy && o.Status == OrderStatus.Filled);
