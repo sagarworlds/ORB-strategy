@@ -362,6 +362,15 @@ public sealed class LiveSession
         // Idempotent on the order id: if the entry was already placed this does nothing; if the crash came before it, it is placed now
         // (and refused as too late if the signal is older than the entry-delay limit).
         await _gateway.EnterAsync(payload.Signal, ctx.Plan, payload.Lots, ctx.Date, ct).ConfigureAwait(false);
+
+        // An exit is journaled before it is sold. If the bot died in between, the trade looks closed here while the position is
+        // still open, so every recorded exit is offered again; one that was sold is not sold twice.
+        for (int i = 0; i < trade.Fills.Count; i++)
+        {
+            bool closedIt = !trade.IsOpen && i == trade.Fills.Count - 1;
+            await _gateway.ExitAsync(payload.Signal, trade.Fills[i], i, closedIt, ctx.Date, ct).ConfigureAwait(false);
+        }
+
         _logger.LogInformation("Restored today's trade from the journal ({Fills} exit(s) so far)", trade.Fills.Count);
     }
 
@@ -481,11 +490,11 @@ public sealed class LiveSession
         var month = new MonthSummary(results.Length, results.Count(r => r > 0), results.Count(r => r <= 0), results.Sum());
 
         string text = AlertComposer.Summary(ctx.Date, today, ctx.State.Status == DayStatus.Missed, month);
-        if (_options.Mode == ExecutionMode.Paper)
+        if (TradingMode.For(_options.Mode) is { } trading)
         {
-            IReadOnlyList<DatedPaperTrade> paper = await _performance.PaperTradesAsync(MonthRef.Of(ctx.Date).FirstDay, ctx.Date, ct).ConfigureAwait(false);
-            PaperResult? paperToday = paper.LastOrDefault(p => p.Day == ctx.Date)?.Result;
-            text += "\n" + PaperComposer.SummaryLine(paperToday, paper.Select(p => p.Result).ToArray());
+            IReadOnlyList<DatedRupeeTrade> monthOrders = await _performance.RupeeTradesAsync(trading, MonthRef.Of(ctx.Date).FirstDay, ctx.Date, ct).ConfigureAwait(false);
+            RupeeResult? ordersToday = monthOrders.LastOrDefault(p => p.Day == ctx.Date)?.Result;
+            text += "\n" + OrderComposer.SummaryLine(trading.Title, ordersToday, monthOrders.Select(p => p.Result).ToArray());
         }
 
         await _journal.WriteAsync(ctx.Date, JournalKind.DaySummary, $"summary:{D(ctx.Date)}", text.Split('\n')[0], null, ct).ConfigureAwait(false);

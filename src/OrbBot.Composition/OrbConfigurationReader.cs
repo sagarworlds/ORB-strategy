@@ -21,8 +21,9 @@ public static class OrbConfigurationReader
 
     /// <summary>Reads the configuration.</summary>
     /// <param name="configuration">The application configuration.</param>
+    /// <param name="environment">Reads a process environment variable; null reads the real environment.</param>
     /// <returns>The configuration, or every problem found.</returns>
-    public static LoadResult<OrbConfiguration> Read(IConfiguration configuration)
+    public static LoadResult<OrbConfiguration> Read(IConfiguration configuration, Func<string, string?>? environment = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var errors = new List<string>();
@@ -31,12 +32,22 @@ public static class OrbConfigurationReader
         errors.AddRange(settings.Errors);
 
         ExecutionMode mode = ReadMode(configuration, errors);
+        if (mode == ExecutionMode.Live)
+        {
+            environment ??= Environment.GetEnvironmentVariable;
+            errors.AddRange(LiveOrderGate.Check(environment(LiveOrderGate.EnableVariable), configuration["Execution:StaticIp"]));
+        }
+
         ProviderSelection providers = ReadProviders(configuration, mode, errors);
         string[] channels = ReadChannels(configuration, errors);
 
         int lots = int.TryParse(configuration["Execution:Lots"], NumberStyles.None, CultureInfo.InvariantCulture, out int parsedLots) ? parsedLots : 1;
         LiveOptions live = ReadLiveOptions(configuration, providers, mode, lots, errors);
         ExecutionOptions orders = ReadOrders(configuration, errors);
+        if (mode == ExecutionMode.Live && orders.ProtectiveStop && (orders.ProtectiveStopBufferPercent is null || orders.ProtectiveStopLimitPercent is null))
+        {
+            errors.Add("Execution:ProtectiveStopBufferPercent and ProtectiveStopLimitPercent must be set for Live orders; they are your choice, so there is no default. Or set Execution:ProtectiveStop to false to trade without a broker-side stop.");
+        }
         PaperOptions paper = ReadPaper(configuration, errors);
 
         FyersOptions fyers = FyersOptionsReader.Read(configuration);
@@ -86,6 +97,12 @@ public static class OrbConfigurationReader
         Check("Providers:Session", providers.Session, ["Fyers"]);
         Check("Providers:Execution", providers.Execution, ["None", "Paper"]);
 
+        // No broker adapter can place real orders yet, so Live is refused here whatever else is set.
+        if (mode == ExecutionMode.Live)
+        {
+            errors.Add("Execution:Mode is Live but no live order adapter is available in this version; use Paper or AlertsOnly.");
+        }
+
         // The mode and the adapter must say the same thing, so a typo cannot quietly turn orders on or off.
         string expected = mode == ExecutionMode.Paper ? "Paper" : "None";
         if (mode != ExecutionMode.Live && !string.Equals(providers.Execution, expected, StringComparison.OrdinalIgnoreCase) && !errors.Any(e => e.StartsWith("Providers:Execution", StringComparison.Ordinal)))
@@ -133,9 +150,12 @@ public static class OrbConfigurationReader
             return ExecutionMode.Paper;
         }
 
-        errors.Add(string.Equals(raw, "Live", StringComparison.OrdinalIgnoreCase)
-            ? "Execution:Mode 'Live' is not available yet: live orders arrive in Phase 5 and will also need ORBBOT_ENABLE_LIVE_ORDERS=true. Use Paper or AlertsOnly."
-            : $"Execution:Mode '{raw}' is not a mode; use AlertsOnly or Paper.");
+        if (string.Equals(raw, "Live", StringComparison.OrdinalIgnoreCase))
+        {
+            return ExecutionMode.Live;
+        }
+
+        errors.Add($"Execution:Mode '{raw}' is not a mode; use AlertsOnly, Paper or Live.");
         return ExecutionMode.AlertsOnly;
     }
 
@@ -174,8 +194,19 @@ public static class OrbConfigurationReader
             }
         }
 
+        decimal? Optional(string key) => string.IsNullOrWhiteSpace(section[key]) ? null : Number(key, 0m);
+
+        bool protectiveStop = true;
+        if (section["ProtectiveStop"] is { } rawStop && !bool.TryParse(rawStop, out protectiveStop))
+        {
+            errors.Add($"Execution:ProtectiveStop '{rawStop}' is not true or false.");
+        }
+
         var options = new ExecutionOptions
         {
+            ProtectiveStop = protectiveStop,
+            ProtectiveStopBufferPercent = Optional("ProtectiveStopBufferPercent"),
+            ProtectiveStopLimitPercent = Optional("ProtectiveStopLimitPercent"),
             MaxLossPerTradeRupees = Number("MaxLossPerTradeRupees", defaults.MaxLossPerTradeRupees),
             MaxDailyLossRupees = Number("MaxDailyLossRupees", defaults.MaxDailyLossRupees),
             EntryLimitBufferPercent = Number("EntryLimitBufferPercent", defaults.EntryLimitBufferPercent),
@@ -255,7 +286,7 @@ public static class OrbConfigurationReader
             SummaryTime = summary,
             Lots = lots,
             DataProviderName = providers.MarketData,
-            OrdersLabel = mode == ExecutionMode.Paper ? "paper" : "off",
+            OrdersLabel = TradingMode.For(mode)?.Title.ToLowerInvariant() ?? "off",
             Mode = mode,
             // Closing a position on the kill switch only means something when there is a position; alerts-only has none.
             ExitOnKillSwitch = mode != ExecutionMode.AlertsOnly && (!bool.TryParse(configuration["Execution:ExitOnKillSwitch"], out bool exitOnKill) || exitOnKill),

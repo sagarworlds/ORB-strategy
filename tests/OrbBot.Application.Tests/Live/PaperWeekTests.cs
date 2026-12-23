@@ -62,7 +62,7 @@ public sealed class PaperWeekTests
         Assert.Equal(journal.Of(JournalKind.TradeClosed).Select(e => e.Day), journal.Of(JournalKind.PaperTradeClosed).Select(e => e.Day));
 
         // Results, worked out by hand: win 36.90 x 75 = 2,767.50; the stop sells at 142.75 for 40.70 x 75 = -3,052.50.
-        decimal[] nets = journal.Of(JournalKind.PaperTradeClosed).Select(e => JournalJson.Deserialize<PaperResult>(e.PayloadJson!).NetRupees).ToArray();
+        decimal[] nets = journal.Of(JournalKind.PaperTradeClosed).Select(e => JournalJson.Deserialize<RupeeResult>(e.PayloadJson!).NetRupees).ToArray();
         Assert.Equal([2_767.50m, -3_052.50m, 2_767.50m], nets);
 
         // The weekly summary: once, on Friday only, after that day's own summary.

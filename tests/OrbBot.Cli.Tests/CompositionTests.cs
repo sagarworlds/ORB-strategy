@@ -95,7 +95,7 @@ public sealed class CompositionTests : IDisposable
         foreach (string mode in new[] { "Paper", "AlertsOnly" })
         {
             using LiveApp app = LiveCompositionRoot.Create(Valid(LiveConfig.Json(_h, mode: mode)), NullLoggerFactory.Instance, _h.Clock, new StringWriter(), new CompositionOverrides(Telegram: new ScriptedTelegram())).Value!;
-            Assert.IsType(mode == "Paper" ? typeof(OrbBot.Application.Execution.PaperExecutionGateway) : typeof(OrbBot.Application.Execution.NoExecutionGateway), app.Gateway);
+            Assert.IsType(mode == "Paper" ? typeof(OrbBot.Application.Execution.OrderExecutionGateway) : typeof(OrbBot.Application.Execution.NoExecutionGateway), app.Gateway);
         }
     }
 

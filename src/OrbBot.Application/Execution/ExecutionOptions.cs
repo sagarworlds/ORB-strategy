@@ -33,6 +33,21 @@ public sealed record ExecutionOptions
     /// <summary>Gets the option tick size the owner supplies when the catalog cannot give one; 0 means unknown (prices round to the paisa).</summary>
     public decimal OptionTickSize { get; init; }
 
+    /// <summary>Gets whether a real order also gets a broker-side stop on the option, as a safety net if the bot dies (spec section 8). Live only.</summary>
+    public bool ProtectiveStop { get; init; } = true;
+
+    /// <summary>
+    /// Gets how far below the estimated option price at the stop the protective stop triggers, in percent. It is the owner's
+    /// choice and has no default: too small and it fires before the index stop, too large and it protects little.
+    /// </summary>
+    public decimal? ProtectiveStopBufferPercent { get; init; }
+
+    /// <summary>
+    /// Gets how far below its trigger the protective stop's limit sits, in percent. Also the owner's choice with no default:
+    /// options take no stop-market orders, so a fall faster than this leaves the order unfilled.
+    /// </summary>
+    public decimal? ProtectiveStopLimitPercent { get; init; }
+
     /// <summary>Gets the most orders per second (spec section 8).</summary>
     public int MaxOrdersPerSecond { get; init; } = 10;
 
@@ -59,6 +74,11 @@ public sealed record ExecutionOptions
         if (MaxOrdersPerSecond is < 1 or > 10)
         {
             errors.Add("Execution: at most 10 orders a second are allowed; retail algos above that need exchange registration.");
+        }
+
+        if (ProtectiveStopBufferPercent is < 0 or >= 100 || ProtectiveStopLimitPercent is < 0 or >= 100)
+        {
+            errors.Add("Execution:ProtectiveStopBufferPercent and ProtectiveStopLimitPercent must be from 0 up to (not including) 100.");
         }
 
         if (OptionTickSize < 0)

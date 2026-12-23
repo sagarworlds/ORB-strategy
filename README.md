@@ -19,7 +19,7 @@ comes later and only on request. It does not depend on any one broker.
 | 2 | Backtester | done |
 | 3 | Live alerts | done |
 | 4 | Paper trading | in progress |
-| 5 | Live orders (only when the owner asks) | not started |
+| 5 | Live orders (only when the owner asks) | in progress: **no live orders possible yet** |
 | 6 | MCX crude variant (optional) | not started |
 
 ## Requirements
@@ -87,7 +87,7 @@ unverified.
 
 The bot watches NIFTY and SENSEX, sends you the range, the setup when it completes, the exit and a daily summary, and writes
 every decision to a journal. **In this mode it places no orders.** `Execution:Mode` is `AlertsOnly` by default; `Paper` adds simulated
-orders (see below) and `Live` does not exist yet.
+orders (see below). `Live` is refused until a broker order adapter exists.
 
 ### One-time setup
 
@@ -170,7 +170,7 @@ Set `Execution:Mode` to `Paper` and `Providers:Execution` to `Paper` (`check-con
 - **Sizing.** `Execution:MaxLossPerTradeRupees` and `MaxDailyLossRupees` (0 means no limit) cap the lots: the estimated loss per
   lot at the stop is delta x R x lot size plus `CostPerTradeRupees`, and lots = min(`Execution:Lots`, floor(cap / loss per lot)).
   If even one lot is too much, there is no order: you still get the alert, plus a line saying why.
-- **Lot size** comes from the instrument catalog. The Fyers option chain does not carry it, so until Phase 5 add
+- **Lot size** comes from the instrument catalog. The Fyers option chain does not carry it, so add
   `Execution:LotSizes` (for example `{ "NIFTY": 75 }`, from the exchange circular) and `Execution:OptionTickSize`. `check-config`
   warns that these go stale when an exchange changes a lot size.
 - **Entry** is a marketable limit: last price + `EntryLimitBufferPercent` (0.5), rounded up to the tick, cancelled if not filled in
@@ -184,6 +184,23 @@ Set `Execution:Mode` to `Paper` and `Providers:Execution` to `Paper` (`check-con
   this off).
 - Confirm buttons (Place / Skip in Telegram) are not built; paper orders go out automatically. See
   [docs/decisions/0004-phase-4-choices.md](docs/decisions/0004-phase-4-choices.md).
+
+### Live orders (not usable yet)
+
+The order handling and its guardrails are built and tested against a fake broker, but **no broker adapter places real orders**, so
+`Execution:Mode=Live` is always refused. Dhan is the next piece. When it exists, Live will need all of:
+
+- `Execution:Mode=Live`, and the environment variable `ORBBOT_ENABLE_LIVE_ORDERS=true` (a settings file cannot turn it on).
+- `Execution:StaticIp`: the public static IP registered with your broker.
+- A broker login for the day.
+- `Execution:ProtectiveStopBufferPercent` and `ProtectiveStopLimitPercent`, unless `ProtectiveStop` is `false`. They are your
+  numbers, with no default: the stop rests that far below the option's estimated price at the index stop, with its limit that far
+  below the trigger. It is only a safety net; a fall faster than the limit leaves it unfilled.
+
+The bot sells only what it bought and the broker still shows. When it cannot be sure (no answer to an order, a stop that will not
+cancel, positions that cannot be read) it sells nothing and tells you to check. **If you close the bot's position by hand, expect a
+warning**, and do not sell options of the same contract alongside it. See
+[docs/decisions/0005-phase-5-choices.md](docs/decisions/0005-phase-5-choices.md).
 
 ### If something goes wrong
 
